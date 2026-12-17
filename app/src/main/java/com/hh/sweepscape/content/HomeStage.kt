@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.res.imageResource
+import com.hh.sweepscape.R
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.core.ecs.*
 import com.pico.spatial.core.ecs.anchor.AnchorTarget
@@ -117,7 +120,12 @@ private fun RoomScene(s:Session) {
     var sound by remember { mutableStateOf<Entity?>(null) }
     val chime=remember { runCatching { AudioResource.load("brush","asset://brush.wav") }.getOrNull() }
     DisposableEffect(chime) { onDispose { chime?.close() } }
+    val art=ImageBitmap.imageResource(R.drawable.mode_objects)
     SpatialView(attachments={
+        AttachmentPanel("brand") { LobbyHeader(s) }
+        AttachmentPanel("gear") { Gear(s) }
+        AttachmentPanel("actions") { LobbyActions(s) }
+        repeat(3) { i->AttachmentPanel("mode$i") { ModeCard(s,i,art) } }
         AttachmentPanel("dock") { Dock(s) }
         AttachmentPanel("deck") { Deck(s) }
         AttachmentPanel("radar") { Radar(s) }
@@ -131,6 +139,20 @@ private fun RoomScene(s:Session) {
             entity.pose.setScaleVector(Vector3(w/(dpW*perDp),h/(dpH*perDp),1f))
             panelsById[id]=entity
             return entity
+        }
+        val brand=panel("brand",1.006f,.133f,652,86)
+        brand.place(0f,1.94f,-1.66f)
+        content.addEntity(brand)
+        val gear=panel("gear",.10f,.10f,56,56)
+        gear.place(0f,.91f,-1.66f)
+        content.addEntity(gear)
+        val actions=panel("actions",.935f,.182f,606,118)
+        actions.place(0f,1.08f,-1.66f)
+        content.addEntity(actions)
+        repeat(3) { i->
+            val card=panel("mode$i",.484f,.558f,314,362)
+            card.place((i-1)*.514f,1.52f,if(i==1) -1.64f else -1.59f,0f,(1-i)*13f)
+            content.addEntity(card)
         }
         val head=AnchorEntity(AnchorTarget.createCameraTarget())
         camera=head
@@ -167,19 +189,21 @@ private fun RoomScene(s:Session) {
         }
     }
     // Hide the actual panel, since an empty transparent attachment can still occlude a sky texture.
-    LaunchedEffect(panelsById.size,s.page,s.compact,s.dialog,s.round) {
+    LaunchedEffect(panelsById.size,s.page,s.compact,s.dialog,s.round,s.inLobby) {
         val small=s.compact && s.dialog==null
-        panelsById["deck"]?.enabled=!small
+        panelsById["deck"]?.enabled=!small && !s.inLobby
+        for(id in listOf("brand","actions","gear","mode0","mode1","mode2")) panelsById[id]?.enabled=s.inLobby
         panelsById["dock"]?.apply {
             enabled=small
             place(0f,if(s.page==Page.LOBBY) .98f else 1.9f,-1.64f)
         }
         panelsById["clock"]?.enabled=s.page==Page.PLAY || s.page==Page.ORGANIZE
-        panelsById["radar"]?.enabled=s.page==Page.PLAY || s.design || (s.page==Page.ORGANIZE && !room.demo)
+        panelsById["radar"]?.enabled=s.page==Page.PLAY || s.design || s.page==Page.ORGANIZE
         for(zone in zones) panelsById[zone.area.name]?.enabled=
             s.page==Page.PLAY && s.round.masks.any { it.surface.area==zone.area }
     }
     sky?.let { Panorama(s,it) }
+    if(s.page==Page.ORGANIZE && s.compact) stains?.let { ReturnGuide(s,it) }
     if(s.page==Page.PLAY) stains?.let { Debris(s,it) }
     LaunchedEffect(decor,s.realm,s.design) { decor?.style() }
     LaunchedEffect(decor,s.layout,s.design) { decor?.arrange() }

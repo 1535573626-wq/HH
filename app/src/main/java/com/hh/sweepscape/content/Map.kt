@@ -1,9 +1,13 @@
 package com.hh.sweepscape.content
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
@@ -80,7 +84,7 @@ fun Field(s:Session,area:Area,modifier:Modifier, map:Boolean=false,hud:Boolean=f
             val start=s.room.floor.world(down.position.x/size.width,down.position.y/size.height)
             fun sample(pos:Offset,first:Boolean) {
                 val p=Point(pos.x/size.width,pos.y/size.height)
-                if(s.page==Page.SETUP) {
+                if(s.page==Page.SETUP || (s.page==Page.ORGANIZE && s.arrangement.annotation!=null)) {
                     val end=s.room.floor.world(p.x.coerceIn(0f,1f),p.z.coerceIn(0f,1f))
                     s.selection=Surface(Area.FLOOR,(start.x+end.x)/2,s.room.floor.y,(start.z+end.z)/2,
                         abs(start.x-end.x),abs(start.z-end.z))
@@ -103,11 +107,25 @@ fun Field(s:Session,area:Area,modifier:Modifier, map:Boolean=false,hud:Boolean=f
                 sample(c.position,false)
                 c.consume()
             }
+            if(s.page==Page.ORGANIZE) {
+                s.selection?.let { s.arrangement.mark(it,s.room.floor) }
+                s.selection=null
+            }
             if(s.page==Page.SETUP) {
                 s.selection?.takeIf { it.width>.08f && it.depth>.08f }?.let { s.exclusions+=it }
                 s.selection=null
             }
             s.lift()
+        }
+    }
+    // A brief inward burst follows newly removed dirt. Idle contact only shows the outline.
+    val pulse=remember(s.round) { Animatable(1f) }
+    if(!map && s.playing && s.mask.surface.area==area) {
+        LaunchedEffect(s.lastSound) {
+            if(s.lastSound!=0L && s.cursor!=null) {
+                pulse.snapTo(0f)
+                pulse.animateTo(1f,tween(165))
+            }
         }
     }
     Canvas(input) {
@@ -143,7 +161,11 @@ fun Field(s:Session,area:Area,modifier:Modifier, map:Boolean=false,hud:Boolean=f
                     drawRect(Color(0xFFF9978A),origin,bounds,style=Stroke(2f))
                 }
             }
-            val objects=if(s.design) s.layout else s.room.furniture
+            val objects=when {
+                s.design -> s.layout
+                s.page==Page.ORGANIZE -> s.arrangement.current?.items.orEmpty().map { it.surface(f) }
+                else -> s.room.furniture
+            }
             objects.forEachIndexed { index,item ->
                 val pos=f.uv(item.x,item.y,item.z)
                 val w=item.width/f.width*size.width
@@ -154,6 +176,7 @@ fun Field(s:Session,area:Area,modifier:Modifier, map:Boolean=false,hud:Boolean=f
                 if(item.area==Area.SOFA) for(i in 1..2)
                     drawLine(Color(0xFF294459),o+Offset(i*w/3,0f),o+Offset(i*w/3,h),2f)
             }
+            if(s.page==Page.ORGANIZE) drawComparison(s,f)
             val pt=f.uv(s.user.x,f.y,s.user.z)
             val loc=Offset(pt.x*size.width,pt.z*size.height)
             if(pt.x in 0f..1f && pt.z in 0f..1f) {
@@ -167,13 +190,17 @@ fun Field(s:Session,area:Area,modifier:Modifier, map:Boolean=false,hud:Boolean=f
         if(s.page==Page.PLAY && s.mask.surface.area==area) s.cursor?.let { p ->
             val pos=Offset(p.x*size.width,p.z*size.height)
             val r=size.width*s.radius/s.mask.surface.width
-            val beam=Color(s.hero.glove.tint)
-            drawCircle(beam.copy(.22f),r,pos)
-            drawLine(beam.copy(.55f), pos-Offset(r,0f),pos+Offset(r,0f),r*.16f)
-            drawCircle(beam,r,pos,style=Stroke(max(2f,r*.06f)))
-            repeat(9) { i ->
-                val a=i*2.4f+s.revision*.11f
-                drawCircle(Color.White,r*.054f,pos+Offset(cos(a),sin(a))*r*(1+i%4*.12f))
+            val ring=if(s.hero.glove==Glove.MINT) Color(0xFFE8F6FF) else Color(s.hero.glove.tint)
+            val aspect=size.height*s.mask.surface.width/(size.width*s.mask.surface.depth)
+            scale(1f,aspect,pos) {
+                drawCircle(ring.copy(.16f),r,pos)
+                drawCircle(ring,r,pos,style=Stroke(max(2f,r*.06f)))
+                if(!map && s.playing && pulse.value<1f) repeat(9) { i ->
+                    val remaining=1f-pulse.value
+                    val a=i*2.4f+pulse.value*.45f
+                    val distance=r*(.24f+remaining*(.9f+i%4*.1f))
+                    drawCircle(Color.White.copy(remaining),r*.065f,pos+Offset(cos(a),sin(a))*distance)
+                }
             }
         }
     }

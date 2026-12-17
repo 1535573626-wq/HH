@@ -63,9 +63,20 @@ class SessionTest {
         assertEquals(Page.LOBBY,s.page)
         s.dialog=null
         assertEquals(65,s.hero.weight)
-        s.changePage(Page.ORGANIZE)
-        repeat(3) { s.putAway() }
-        assertEquals(15,s.hero.xp)
+        s.openMode(Page.ORGANIZE)
+        s.saveIdeal()
+        val captured=s.room
+        val shifted=captured.copy(detected=captured.furniture.map { it.copy(z=it.z+.61f) })
+        s.askScan(Page.ORGANIZE)
+        s.scanned(shifted)
+        assertEquals(2,s.arrangement.comparison!!.changes.size)
+        assertEquals(0,s.arrangement.restored)
+        s.askScan(Page.ORGANIZE)
+        s.scanned(captured)
+        assertEquals(2,s.arrangement.restored)
+        s.finishSorting()
+        s.finishSorting()
+        assertEquals(10,s.hero.xp)
         s.back()
         assertEquals(Dialog.ENCOURAGE,s.dialog)
         s.back()
@@ -79,7 +90,7 @@ class SessionTest {
         val restored=Session(prefs)
         assertEquals(68,restored.heroes.first().weight)
         assertEquals(0,restored.heroes.first().xp)
-        assertEquals(3,restored.heroes.last().sorted)
+        assertEquals(2,restored.heroes.last().sorted)
     }
 
     @Test fun partialPracticeOnlySettlesOnceAndRestoresBackground() {
@@ -180,6 +191,90 @@ class SessionTest {
         assertEquals(1,s.hero.cleaned)
         assertTrue(s.encouragement.contains("第一次"))
         assertTrue(s.hero.xp>0)
+    }
+
+    @Test fun quickCleanRestoresChoicesWithoutReusingToolOrCoordinates() {
+        val prefs=context.getSharedPreferences("test-quick",0)
+        prefs.edit().clear().commit()
+        val s=Session(prefs,true)
+        s.create()
+        s.confirmName()
+        s.scanned(Room.studio().copy(demo=false))
+        s.openMode(Page.SETUP)
+        s.choices=mapOf(Area.WINDOW to Dirt.WATER)
+        s.start()
+        s.changePage(Page.LOBBY)
+        s.openMode(Page.PLAY)
+        assertEquals(Page.PLAY,s.page)
+        assertTrue(s.compact)
+        val fresh=Session(prefs,true)
+        fresh.login(fresh.heroes.single())
+        fresh.dialog=null
+        fresh.openMode(Page.PLAY)
+        assertEquals(Page.SCAN,fresh.page)
+        assertEquals(SPACE,fresh.request)
+        fresh.request=""
+        fresh.scanned(Room.studio().copy(demo=false))
+        assertEquals(Page.PLAY,fresh.page)
+        assertEquals(Area.WINDOW,fresh.mask.surface.area)
+        assertEquals(Dirt.WATER,fresh.mask.dirt)
+        assertNull(fresh.tool)
+    }
+
+    @Test fun idealIsPersonalAndProxiesNeverBecomeMeasuredFurniture() {
+        val prefs=context.getSharedPreferences("test-ideal",0)
+        prefs.edit().clear().commit()
+        val s=Session(prefs,true)
+        s.create()
+        s.confirmName()
+        val empty=Room(listOf(Room.studio().floor),false)
+        s.scanned(empty)
+        s.dialog=null
+        s.openMode(Page.ORGANIZE)
+        assertTrue(s.arrangement.current!!.items.isEmpty())
+        s.saveIdeal()
+        assertNull(IdealStore(prefs).load(s.hero.id))
+        s.arrangement.annotation=Area.CHAIR
+        s.arrangement.mark(empty.floor.copy(width=.6f,depth=.6f),empty.floor)
+        s.saveIdeal()
+        assertEquals(Area.CHAIR,IdealStore(prefs).load(0)!!.items.single().area)
+        assertNull(IdealStore(prefs).load(1))
+        val comparison=RoomComparison(IdealStore(prefs))
+        comparison.begin(0)
+        comparison.receive(Blueprint.capture(empty))
+        assertFalse(comparison.confirmed)
+        comparison.confirm()
+        assertEquals(Difference.UNSEEN,comparison.change!!.kind)
+        assertEquals(0,comparison.restored)
+    }
+
+    @Test fun cancellingScanRejectsLateResultsAndKeepsOriginalRoom() {
+        val prefs=context.getSharedPreferences("test-cancel",0)
+        prefs.edit().clear().commit()
+        val s=Session(prefs,true)
+        s.create()
+        s.confirmName()
+        s.request=SPACE
+        s.scanning=true
+        s.back()
+        val original=Room.studio().copy(demo=false)
+        s.scanned(original)
+        assertEquals(Page.CREATE,s.page)
+        assertTrue(s.heroes.isEmpty())
+        s.confirmName()
+        s.scanned(original)
+        s.dialog=null
+        s.openMode(Page.ORGANIZE)
+        s.saveIdeal()
+        s.rescanArrangement()
+        s.scanning=true
+        s.back()
+        s.scanned(Room(listOf(original.floor),false))
+        assertEquals(Page.ORGANIZE,s.page)
+        assertFalse(s.scanning || s.scanFailed || s.canRehearse)
+        assertEquals(original,s.room)
+        assertEquals(2,s.arrangement.current!!.items.size)
+        assertEquals(0,s.arrangement.restored)
     }
 
     @Test fun tripoVariantsPackaged() {

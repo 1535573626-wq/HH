@@ -12,7 +12,9 @@ enum class Dirt(val title: String, val tool: String) {
     WATER("水渍","抹布"), LAVA("岩浆","洗地机"), RIBBON("彩带","吸尘器"), FUR("猫毛","吸尘器")
 }
 enum class Area(val title: String, val upright: Boolean = false) {
-    FLOOR("地面"), SOFA("沙发"), TABLE("桌面"), WINDOW("窗户玻璃",true), WALL("墙面",true);
+    FLOOR("地面"), SOFA("沙发"), TABLE("桌面"), WINDOW("窗户玻璃",true), WALL("墙面",true),
+    CHAIR("椅子"), CABINET("柜子"), BED("床"), PLANT("盆栽"), DOOR("门",true);
+    val movable get()=this in listOf(SOFA,TABLE,CHAIR,CABINET,BED,PLANT)
     val cleanable get() = this == FLOOR || this == TABLE || this == WINDOW
 }
 data class Point(val x: Float, val z: Float) {
@@ -51,9 +53,13 @@ data class Surface(val area: Area, val x: Float, val y: Float, val z: Float,
         return false
     }
 }
-data class Room(val surfaces: List<Surface>, val demo: Boolean) {
+data class Room(
+    val surfaces:List<Surface>,
+    val demo:Boolean,
+    val detected:List<Surface> = emptyList()
+) {
     val floor = surfaces.first { it.area == Area.FLOOR }
-    val furniture = surfaces.filter { it.area == Area.TABLE || it.area == Area.SOFA }
+    val furniture = detected.ifEmpty { surfaces.filter { it.area.movable } }
     companion object {
         fun studio() = Room(listOf(
             Surface(Area.FLOOR,0f,0f,-1.65f,5.6f,5.2f),

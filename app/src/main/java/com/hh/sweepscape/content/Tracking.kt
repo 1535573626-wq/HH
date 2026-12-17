@@ -65,10 +65,10 @@ private suspend fun scan(session: Session): Room? {
         }
         val snapshot=withTimeoutOrNull(2000) { PlaneTrackingManager.loadAllAnchors().toList() }.orEmpty()
         val all=(snapshot+synchronized(planes) { planes.values.toList() }).distinctBy { it.anchorUUID }
-        val surfaces=all.mapNotNull { it.surface() }.groupBy { it.area }
+        val measured=all.mapNotNull { it.surface() }
+        val surfaces=measured.groupBy { it.area }
             .map { (_,list)-> list.maxBy { it.width*it.depth } }.sortedBy { it.area.ordinal }
         if(surfaces.none { it.area==Area.FLOOR }) {
-            session.scanFailed=true
             session.message=if(session.simulatedDevice) "未找到地面，请在模拟器选择日间客厅后重试"
                 else "未找到地面  ·  请检查权限及空间扫描，已保留原房间"
             return null
@@ -84,6 +84,10 @@ private suspend fun scan(session: Session): Room? {
                     val area=when(semantic) {
                         SemanticLabelType.SOFA -> Area.SOFA
                         SemanticLabelType.TABLE -> Area.TABLE
+                        SemanticLabelType.CHAIR -> Area.CHAIR
+                        SemanticLabelType.CABINET -> Area.CABINET
+                        SemanticLabelType.BED -> Area.BED
+                        SemanticLabelType.PLANT -> Area.PLANT
                         else -> continue
                     }
                     val v=vertices.getOrNull(i) ?: continue
@@ -91,11 +95,19 @@ private suspend fun scan(session: Session): Room? {
                     points.getOrPut(area) { mutableListOf() }.add(Vertex(pos.x,pos.y,pos.z))
                 }
             }
-            points.filterKeys { area->surfaces.none { it.area==area } }
-                .mapNotNull { (area,vertices)-> furnitureFromMesh(area,vertices,floor) }
+            points.flatMap { (area,vertices)-> clustersFromMesh(area,vertices,floor) }
         }
         android.util.Log.i("SweepScape","Scan: ${anchors.size} meshes, ${extra.size} mesh objects, ${surfaces.size} planes")
-        return Room((surfaces+extra).sortedBy { it.area.ordinal },false)
+        val objects=mutableListOf<Surface>()
+        for(item in measured.filter { it.area.movable }.sortedByDescending { it.width*it.depth } + extra) {
+            val point=Point(item.x,item.z)
+            // Furniture often hides the floor directly underneath its centre.
+            if(!floor.contains(point)) continue
+            if(objects.none { it.area==item.area && (it.contains(point,.06f) || item.contains(Point(it.x,it.z),.06f)) })
+                objects+=item
+        }
+        val primary=objects.groupBy { it.area }.map { (_,items)->items.maxBy { it.width*it.depth } }
+        return Room((surfaces.filterNot { it.area.movable }+primary).sortedBy { it.area.ordinal },false,objects)
     } finally {
         meshEvents?.cancel()
         if(meshEvents!=null) runCatching { MeshTrackingManager.stop() }
@@ -127,6 +139,7 @@ fun Tracking(session: Session) {
                 activity.requestPermissions(arrayOf(permission),704)
                 withTimeoutOrNull(45000) { while(!granted()) delay(250) }
             }
+            if(session.request!=permission) return@LaunchedEffect
             if(!granted()) session.message="请在系统设置中允许访问，再重试"
             else if(permission==HAND) {
                 session.tracked=true
@@ -137,17 +150,22 @@ fun Tracking(session: Session) {
                 session.scanFailed=false
                 session.scanning=true
                 val result=scan(session)
-                session.scanning=false
-                session.request=""
-                if(result!=null) session.scanned(result)
+                if(result!=null && session.request==permission) {
+                    session.scanning=false
+                    session.request=""
+                    session.scanned(result)
+                }
             }
         } catch(e:CancellationException) { throw e }
         catch(e:Exception) {
             android.util.Log.w("SweepScape","Spatial request",e)
             session.message="空间数据不可用  ·  已保留原房间"
         } finally {
-            session.scanning=false
-            session.request=""
+            if(session.request==permission) {
+                if(permission==SPACE && session.page==Page.SCAN) session.scanFailed=true
+                session.scanning=false
+                session.request=""
+            }
         }
     }
     LaunchedEffect(session) {

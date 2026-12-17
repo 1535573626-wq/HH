@@ -22,7 +22,8 @@ val Realm.colors get()=when(this) {
 @Composable
 fun Panorama(s:Session,root:Entity) {
     val assets=LocalContext.current.assets
-    if(s.opacity==0) return
+    var failed by remember { mutableStateOf<Realm?>(null) }
+    if(s.opacity==0 || failed==s.realm) return
     val realm=s.realm
     LaunchedEffect(root,realm) {
         var texture:TextureResource?=null
@@ -38,6 +39,7 @@ fun Panorama(s:Session,root:Entity) {
             material.setBaseColorTexture(texture)
             material.setOpacity(s.opacity/100f)
             dome=ModelEntity(mesh,material)
+            dome.components[SortAsUIElementComponent::class.java]=SortAsUIElementComponent(-30f)
             dome.components[TransformComponent::class.java]!!.apply {
                 setPosition(Vector3(0f,1.5f,0f))
                 setEulerAngles(EulerAngles(0f,-90f,0f))
@@ -47,6 +49,7 @@ fun Panorama(s:Session,root:Entity) {
         } catch(e:CancellationException) { throw e }
         catch(e:Exception) {
             android.util.Log.w("SweepScape","Panorama",e)
+            failed=realm
             s.turn(0)
             s.message="全景载入失败，已恢复透视"
         } finally {

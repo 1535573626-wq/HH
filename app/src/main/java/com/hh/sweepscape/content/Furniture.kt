@@ -5,10 +5,13 @@ import kotlin.math.*
 // Group nearby semantic vertices before fitting a box. Otherwise two tables
 // on opposite sides of a room could mask the entire free space in between.
 data class Vertex(val x:Float, val y:Float, val z:Float)
-fun furnitureFromMesh(area:Area, points:List<Vertex>, floor:Surface): Surface? {
+fun furnitureFromMesh(area:Area, points:List<Vertex>, floor:Surface):Surface? =
+    clustersFromMesh(area,points,floor).firstOrNull()
+
+fun clustersFromMesh(area:Area, points:List<Vertex>, floor:Surface):List<Surface> {
     val buckets=points.filter { it.y-floor.y in .08f..1.55f && floor.contains(Point(it.x,it.z)) }
         .groupBy { floor(it.x*5).toInt() to floor(it.z*5).toInt() }.toMutableMap()
-    var largest:List<Vertex> = emptyList()
+    val groups=mutableListOf<List<Vertex>>()
     while(buckets.isNotEmpty()) {
         val queue=ArrayDeque<Pair<Int,Int>>()
         val cluster=mutableListOf<Vertex>()
@@ -23,9 +26,12 @@ fun furnitureFromMesh(area:Area, points:List<Vertex>, floor:Surface): Surface? {
                 queue.add(i to j)
             }
         }
-        if(cluster.size>largest.size) largest=cluster
+        if(cluster.size>=10) groups.add(cluster)
     }
-    if(largest.size<10) return null
+    return groups.sortedByDescending { it.size }.mapNotNull { fitCluster(area,it) }
+}
+
+private fun fitCluster(area:Area,largest:List<Vertex>):Surface? {
     val xs=largest.map { it.x }.sorted()
     val zs=largest.map { it.z }.sorted()
     val ys=largest.map { it.y }.sorted()
@@ -39,7 +45,7 @@ fun furnitureFromMesh(area:Area, points:List<Vertex>, floor:Surface): Surface? {
 }
 
 fun Room.withProxies():List<Surface> {
-    val pieces=furniture.toMutableList()
+    val pieces=surfaces.filter { it.area==Area.TABLE || it.area==Area.SOFA }.toMutableList()
     val f=floor
     for(area in listOf(Area.SOFA,Area.TABLE)) {
         if(pieces.any { it.area==area }) continue

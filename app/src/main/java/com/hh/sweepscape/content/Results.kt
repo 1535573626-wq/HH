@@ -10,24 +10,59 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlinx.coroutines.delay
 import kotlin.math.sin
 
 @Composable
+private fun Metric(title:String,value:String) {
+    Column(Modifier.width(168.dp).clip(RoundedCornerShape(24.dp)).background(Color.White.copy(.08f)).padding(16.dp),
+        horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {
+        Label(title,17,sub)
+        Label(value,26,Color.White,true)
+    }
+}
+
+@Composable
 fun Results(s:Session) {
     val h=s.hero
-    Label(when {
-        s.sortingResult -> "已归位 ${s.sorted} 件物品"
-        s.practice -> "练习清除   ${s.round.percent}%"
-        else -> "清除   ${s.round.percent}%"
-    },38,accent,true)
-    Strip {
-        Label("用时  ${clockText(s.elapsedSeconds())}",23)
-        if(!s.sortingResult) Label("    ${s.round.score} 分     最高连击  × ${s.round.peak}",23)
-        Label("    Lv. ${h.level}     +${s.earned} XP",23,accent,true)
+    val tidy=s.sortingResult
+    val pct=if(tidy) 100 else s.round.percent
+    var reveal by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) { repeat(24) { delay(22); reveal=1f-(23-it)*(23-it)/576f } }
+    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(40.dp)) {
+        Box(Modifier.size(184.dp),contentAlignment=Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val margin=size.width*.055f
+                val box=Size(size.width-2*margin,size.width-2*margin)
+                val stroke=Stroke(size.width*.064f,cap=StrokeCap.Round)
+                drawArc(tile,0f,360f,false,Offset(margin,margin),box,style=stroke)
+                drawArc(Brush.linearGradient(listOf(accent,Color(0xFF9998FF))),-90f,3.6f*pct*reveal,
+                    false,Offset(margin,margin),box,style=stroke)
+            }
+            Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                Label(if(tidy) "${s.sorted} 件" else "$pct%",38,Color.White,true)
+                Label(if(tidy) "已归位" else if(s.practice) "练习清除" else "已清除",17,sub)
+            }
+        }
+        Column(verticalArrangement=Arrangement.spacedBy(20.dp)) {
+            Strip {
+                Metric("本次用时",clockText(s.elapsedSeconds()))
+                if(!tidy) Metric("最高连击","× ${s.round.peak}")
+                Metric("本次经验","+ ${s.earned} XP")
+            }
+            Strip {
+                Label("Lv. ${h.level}",20,accent,true)
+                Box(Modifier.width(if(tidy) 166.dp else 338.dp).height(9.dp).clip(RoundedCornerShape(8.dp)).background(tile)) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(reveal*(h.xp%100)/100f).background(accent))
+                }
+                Label("${h.xp%100} / 100 XP",17,sub)
+            }
+        }
     }
-    if(s.sortingResult) Label("手动归位不估算热量",20,sub)
-    else if(s.practice) Label("练习不计热量、经验或连续打扫天数",20,sub)
+    if(s.sortingResult) Label("已记录复扫确认的归位件数与整理用时",20,sub)
+    else if(s.practice) Label("${s.round.score} 分   ·   练习不计热量、经验或连续打扫天数",20,sub)
     else Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(28.dp)) {
         var tick by remember { mutableFloatStateOf(0f) }
         LaunchedEffect(Unit) { while(true) { delay(66); tick+=.2f } }
@@ -50,7 +85,7 @@ fun Results(s:Session) {
             }
         }
         Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            Label("手柄活动  ${s.round.activeMs/1000} 秒    ≈ ${s.calorie} kcal",23,accent,true)
+            Label("${s.round.score} 分    ·    活动 ${s.round.activeMs/1000} 秒    ≈ ${s.calorie} kcal",23,accent,true)
             Label("约 %.1f m²    ·    肩部与前臂为可能参与部位示意".format(s.clearedArea),18,sub)
             Label("按 ${h.weight} kg 和 3 MET 粗估，未测心率或肌电。",17,sub)
         }

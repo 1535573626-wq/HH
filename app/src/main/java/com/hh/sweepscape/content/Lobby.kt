@@ -15,11 +15,13 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.*
-import com.hh.sweepscape.R
+import androidx.compose.foundation.interaction.*
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.animation.core.animateFloatAsState
 import kotlin.math.*
 
 private val helmets=listOf(0xFF46D0FD,0xFFFF966A,0xFFB89AFF,0xFF87E6A6).map { Color(it) }
@@ -68,8 +70,9 @@ fun GloveBadge(glove:Glove,d:Int=44) {
 }
 
 @Composable
-private fun Gear(s:Session) {
-    Canvas(Modifier.size(56.dp).clip(CircleShape).background(tile)
+fun Gear(s:Session) {
+    if(!s.inLobby) { Spacer(Modifier.size(56.dp)); return }
+    Canvas(Modifier.size(56.dp).clip(CircleShape).background(glass).border(1.dp,Color.White.copy(.45f),CircleShape)
         .semantics { contentDescription="设置" }.clickable { s.changePage(Page.SETTINGS) }) {
         val u=size.width/56
         repeat(8) { i->rotate(i*45f) {
@@ -115,58 +118,139 @@ fun Dial(s:Session) {
     }
 }
 
+private val colors=listOf(0xFF75C9FF,0xFFFFBC76,0xFFC3AAFF).map { Color(it) }
+private val names=listOf("清洁","整理","设计")
+private val captions=listOf("立即开扫","对比房间","试摆家具")
+private val destinations=listOf(Page.PLAY,Page.ORGANIZE,Page.DESIGN)
+val Session.inLobby get()=page==Page.LOBBY && !compact && dialog==null && !environments
+
 @Composable
-private fun ModeCards(s:Session) {
-    val art=ImageBitmap.imageResource(R.drawable.modes)
-    val destinations=listOf(Page.SETUP,Page.ORGANIZE,Page.DESIGN)
-    Row(horizontalArrangement=Arrangement.spacedBy(18.dp)) {
-        listOf("清洁","整理","设计").forEachIndexed { i,title ->
-            val shape=RoundedCornerShape(32.dp)
-            Box(Modifier.size(296.dp,312.dp).clip(shape).clickable { s.changePage(destinations[i]) }
-                .border(2.dp,Color.White.copy(.38f),shape)) {
-                Canvas(Modifier.fillMaxSize()) {
-                    drawImage(art,IntOffset(512*i+2,223),IntSize(508,536),IntOffset.Zero,IntSize(size.width.roundToInt(),size.height.roundToInt()))
-                    drawRect(Brush.verticalGradient(listOf(Color.Transparent,Color(0xCA0A1125)),startY=size.height*.56f))
-                }
-                Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal=23.dp,vertical=18.dp),
-                    horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-                    Label(title,34,Color.White,true)
-                    Box(Modifier.size(39.dp).background(Color.White.copy(.24f),CircleShape),contentAlignment=Alignment.Center) { Label("›",28) }
-                }
+fun ModeCard(s:Session,i:Int,art:ImageBitmap) {
+    val frame=Modifier.size(314.dp,362.dp)
+    if(!s.inLobby) { Spacer(frame); return }
+    val light=colors[i]
+    val source=remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val down by source.collectIsPressedAsState()
+    val target=when { down -> .96f; hovered -> 1.09f; else -> 1f }
+    val magnification by animateFloatAsState(target,label="mode")
+    val shape=RoundedCornerShape(42.dp)
+    Box(frame.clip(shape).background(Brush.linearGradient(listOf(
+        lerp(light,Color.White,.85f),lerp(light,Color.White,.42f),light)))
+        .border(if(hovered) 4.dp else 2.dp,Color.White.copy(.8f),shape)
+        .hoverable(source).clickable(interactionSource=source,indication=null) { s.openMode(destinations[i]) }) {
+        Canvas(Modifier.fillMaxSize()) {
+            val u=size.width/314f
+            val glow=Offset(158*u,117*u)
+            drawCircle(Brush.radialGradient(listOf(Color.White.copy(.72f),Color.Transparent),glow,171*u),171*u,glow)
+            val base=Offset(157*u,235*u)
+            scale(1f,.13f,base) {
+                drawCircle(Brush.radialGradient(listOf(Color(0x550D1C37),Color.Transparent),base,110*u),110*u,base)
+            }
+            val side=(if(i==2) 233 else 242)*u*magnification
+            drawImage(art,IntOffset(i*724,0),IntSize(724,724),
+                IntOffset(((size.width-side)/2).roundToInt(),(134*u-side*.5f).roundToInt()),
+                IntSize(side.roundToInt(),side.roundToInt()),filterQuality=FilterQuality.High)
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent,Color.White.copy(.78f)),250*u))
+        }
+        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal=28.dp,vertical=21.dp),
+            horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+            Column {
+                Label(names[i],34,ink,true)
+                Label(captions[i],18,Color(0xFF3A4A63))
+            }
+            Canvas(Modifier.size(50.dp).background(if(hovered) ink else Color.White.copy(.76f), CircleShape)) {
+                val c=if(hovered) Color.White else ink
+                val u=size.width/50
+                drawLine(c,Offset(15*u,25*u),Offset(35*u,25*u),3*u,StrokeCap.Round)
+                for(sign in listOf(1,-1)) drawLine(c,Offset(35*u,25*u),Offset(26*u,(25+sign*9)*u),3*u,StrokeCap.Round)
             }
         }
     }
 }
 
 @Composable
-fun Lobby(s:Session) {
-    val holiday=Festival.on(s.today)
-    val tint=holiday?.let { Color(it.glove.tint) } ?: accent
-    Column(Modifier.fillMaxSize().padding(horizontal=40.dp,vertical=26.dp),
-        horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.SpaceBetween) {
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
-            Chip("‹  返回") { s.back() }
-            Label(if(holiday==null) "House Hero" else "House Hero   ·   ${holiday.title}特别篇",37,tint,true)
-            if(s.opacity>0) Chip("看全景") { s.compact=true } else Label("Lv. ${s.hero.level}    ",22,tint,true)
+fun Brand(d:Int=42) {
+    Canvas(Modifier.size(d.dp)) {
+        val u=size.width/48f
+        val path=Path().apply {
+            moveTo(5*u,21*u); lineTo(24*u,5*u); lineTo(43*u,21*u)
+            lineTo(43*u,40*u); lineTo(5*u,40*u); close()
         }
-        ModeCards(s)
-        Row(Modifier.fillMaxWidth().height(210.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
-            Column(Modifier.width(335.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
-                Label("房间风格",18,sub,true)
-                Realm.entries.chunked(2).forEach { pair ->
-                    Strip { pair.forEach { r -> Chip(r.title,s.realm==r && s.opacity>0) { s.switchTheme(r) } } }
+        drawPath(path,Color.White,style=Stroke(4*u,join=StrokeJoin.Round))
+        val star=Path().apply {
+            moveTo(24*u,14*u)
+            quadraticBezierTo(25*u,25*u,36*u,26*u)
+            quadraticBezierTo(25*u,27*u,24*u,38*u)
+            quadraticBezierTo(23*u,27*u,12*u,26*u)
+            quadraticBezierTo(23*u,25*u,24*u,14*u)
+        }
+        drawPath(star,accent)
+    }
+}
+
+@Composable
+fun LobbyHeader(s:Session) {
+    val holiday=Festival.on(s.today)
+    val shape=RoundedCornerShape(42.dp)
+    Row(Modifier.size(652.dp,86.dp).clip(shape).background(glass).border(1.dp,Color.White.copy(.45f),shape)
+        .padding(horizontal=18.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+        if(s.inLobby) {
+            Chip("‹  返回") { s.back() }
+            Strip { Brand(); Label("House Hero",35,Color.White,true) }
+            Label(holiday?.let { "${it.title}特别篇" } ?: "Lv. ${s.hero.level}    ",20,holiday?.let {Color(it.glove.tint)} ?: accent,true)
+        }
+    }
+}
+
+@Composable
+fun LobbyActions(s:Session) {
+    Row(Modifier.size(606.dp,118.dp).clip(RoundedCornerShape(59.dp)).background(glass)
+        .border(1.dp,Color.White.copy(.38f),RoundedCornerShape(59.dp)).padding(horizontal=22.dp),
+        horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
+        if(s.inLobby) {
+            Box(Modifier.width(130.dp),contentAlignment=Alignment.Center) { Chip("自定义清洁") { s.openMode(Page.SETUP) } }
+            Row(Modifier.clip(CircleShape).clickable { s.changePage(Page.STATS) }.padding(6.dp),
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                Avatar(s.hero.face,88)
+                Column {
+                    Label(s.hero.name,20,Color.White,true)
+                    Label("个人主页",16,sub)
                 }
             }
-            Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(7.dp)) {
-                Avatar(s.hero.face,96,{ s.changePage(Page.STATS) })
-                Label(s.hero.name,19,Color.White,true)
-                Gear(s)
+            Box(Modifier.width(130.dp),contentAlignment=Alignment.Center) { Chip("房间风格") { s.environments=true } }
+        }
+    }
+}
+
+@Composable
+fun Environment(s:Session) {
+    Column(Modifier.width(860.dp).clip(RoundedCornerShape(44.dp)).background(glass).padding(36.dp),
+        verticalArrangement=Arrangement.spacedBy(25.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+        Label("房间风格",32,Color.White,true)
+        Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Realm.entries.forEach { r->
+                Column(Modifier.width(182.dp).clip(RoundedCornerShape(24.dp))
+                    .background(if(s.realm==r && s.opacity>0) accent else tile)
+                    .clickable { s.switchTheme(r) }.padding(5.dp),
+                    horizontalAlignment=Alignment.CenterHorizontally) {
+                    val assets=LocalContext.current.assets
+                    val image=remember(r) { assets.open("${r.texture}.png").use {
+                        android.graphics.BitmapFactory.decodeStream(it,null,android.graphics.BitmapFactory.Options().apply { inSampleSize=2 })!!.asImageBitmap()
+                    } }
+                    Image(image,null,Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(20.dp)),contentScale=ContentScale.Crop)
+                    Spacer(Modifier.height(8.dp))
+                    Label(r.title,19,if(s.realm==r && s.opacity>0) ink else Color.White,true)
+                    Spacer(Modifier.height(5.dp))
+                }
             }
-            Column(Modifier.width(335.dp),horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                Label("全景覆盖   ·   请原地预览",18,sub)
-                Dial(s)
-                Chip("恢复透视",s.coverage==0) { s.turn(0) }
-            }
+        }
+        Strip { Label("透视",18,sub); Dial(s); Label("全景",18,sub) }
+        Label("请原地预览。开始劳动时会自动恢复透视。",18,sub)
+        Strip {
+            Chip("恢复透视") { s.turn(0) }
+            Chip("看全景") { if(s.coverage==0) s.turn(100); s.environments=false; s.compact=true }
+            Chip("返回大厅",true) { s.environments=false }
         }
     }
 }
@@ -174,18 +258,18 @@ fun Lobby(s:Session) {
 @Composable
 fun Roles(s:Session) {
     val scroll=rememberScrollState()
-    Label("House Hero",48,accent,true)
-    Label(if(s.heroes.isEmpty()) "先创建你的第一位英雄" else "今天，谁来出发？",26)
+    Strip { Brand(58); Label("House Hero",50,Color.White,true) }
+    Label(if(s.heroes.isEmpty()) "创建角色，开始你的第一次清洁" else "今天，谁来出发？",24,sub)
     Row(Modifier.horizontalScroll(scroll),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(20.dp)) {
         s.heroes.forEach { h ->
-            Column(Modifier.width(174.dp).clip(RoundedCornerShape(26.dp)).background(tile).clickable { s.login(h) }.padding(16.dp),
+            Column(Modifier.width(190.dp).clip(RoundedCornerShape(34.dp)).background(Brush.verticalGradient(listOf(helmets[h.face].copy(.30f),tile))).border(1.dp,Color.White.copy(.35f),RoundedCornerShape(34.dp)).clickable { s.login(h) }.padding(16.dp),
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                Avatar(h.face,108)
+                Avatar(h.face,118)
                 Label(h.name,21,Color.White,true)
                 Label("Lv. ${h.level}",17,accent)
             }
         }
-        Column(Modifier.size(174.dp,208.dp).clip(RoundedCornerShape(26.dp)).background(accent.copy(.13f)).clickable { s.create() },
+        Column(Modifier.size(190.dp,216.dp).clip(RoundedCornerShape(26.dp)).background(accent.copy(.13f)).clickable { s.create() },
             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
             Box(Modifier.size(94.dp).border(2.dp,accent,CircleShape),contentAlignment=Alignment.Center) { Label("＋",46,accent) }
             Spacer(Modifier.height(15.dp))

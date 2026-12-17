@@ -13,7 +13,7 @@ enum class Page(val label:String) {
     STATS("个人主页"), SETTINGS("设置"), RESULT("本次成果")
 }
 
-enum class Dialog { EXIT, HOLIDAY, LEAVE, ENCOURAGE }
+enum class Dialog { EXIT, HOLIDAY, LEAVE, ENCOURAGE, REPLACE_IDEAL }
 
 class Session(
     private val prefs:SharedPreferences,
@@ -45,12 +45,17 @@ class Session(
     var compact by mutableStateOf(false)
     var paused by mutableStateOf(false)
         private set
-    var realm by mutableStateOf(Realm.ASTRAL)
+    var realm by mutableStateOf(if(simulatedDevice) Realm.VILLA else Realm.ASTRAL)
         private set
     var coverage by mutableIntStateOf(0)
         private set
     val canPreview get()=page==Page.LOBBY || design
-    val opacity get()=if(canPreview) coverage else 0
+    // A cold emulator can have no passthrough feed. Keep this backdrop strictly off real work surfaces.
+    val opacity get()=when {
+        canPreview -> coverage
+        simulatedDevice && room.demo && (rehearsal || page==Page.ROLES || page==Page.CREATE) -> 100
+        else -> 0
+    }
     var active by mutableIntStateOf(0)
     val mask get() = round.masks[active]
     val modeled=mutableStateMapOf<Area,Set<Int>>()
@@ -95,7 +100,59 @@ class Session(
     var earned by mutableIntStateOf(0)
     var encouragement by mutableStateOf("")
     var sorted by mutableIntStateOf(0)
-    var task by mutableIntStateOf(0)
+    val arrangement=RoomComparison(IdealStore(prefs))
+    var environments by mutableStateOf(false)
+    private var quick=false
+    private val preferenceKey get()="hero.${hero.id}.cleaning"
+    private fun previousChoices():Map<Area,Dirt> {
+        val saved=prefs.getString(preferenceKey,"").orEmpty().split(",")
+        return room.surfaces.filter { it.area.cleanable }.mapNotNull { surface->
+            val entry=saved.firstOrNull { it.startsWith(surface.area.name+"=") }
+            val dirt=Dirt.entries.find { it.name==entry?.substringAfter("=") }
+            dirt?.let { surface.area to it }
+        }.toMap().ifEmpty { mapOf(Area.FLOOR to Dirt.DUST) }
+    }
+    fun openMode(target:Page) {
+        if(page!=Page.LOBBY || dialog!=null) return
+        quick=target==Page.PLAY
+        if(target==Page.ORGANIZE) {
+            arrangement.begin(hero.id)
+            startClock()
+            sorted=0
+            if(room.demo || arrangement.ideal!=null) {
+                rescanArrangement()
+                return
+            }
+            arrangement.receive(Blueprint.capture(room))
+        }
+        changePage(if(quick) Page.SETUP else target)
+        if(page==Page.SCAN) request=SPACE
+        else if(quick) { quick=false; start() }
+    }
+    fun rescanArrangement() {
+        if(arrangement.example && page==Page.ORGANIZE) {
+            arrangement.receive(arrangement.ideal!!)
+            message="示例复扫完成，未写入个人记录"
+            return
+        }
+        askScan(Page.ORGANIZE)
+        request=SPACE
+    }
+    fun saveIdeal() {
+        if(room.demo || page!=Page.ORGANIZE || arrangement.current?.items.isNullOrEmpty()) return
+        arrangement.save(hero.id)
+        dialog=null
+        message="已保存理想房间，变化后再扫描即可对比"
+    }
+    private fun enterScannedMode() {
+        if(scanNext==Page.ORGANIZE) {
+            if(scanFrom==Page.LOBBY) startClock()
+            if(rehearsal) arrangement.sample(room)
+            else arrangement.receive(Blueprint.capture(room))
+        }
+        changePage(scanNext)
+        if(quick && page==Page.SETUP) { quick=false; start() }
+    }
     var sortingResult by mutableStateOf(false)
     private var began=0L
     private var elapsed=0L
@@ -134,13 +191,15 @@ class Session(
     }
     fun scanned(result:Room) {
         if(page!=Page.SCAN || result.demo) return
+        selection=null
         exclusions=emptyList()
         rehearsal=false
         room=result
         baseline=room.withProxies()
         layout=baseline
         selected=0
-        choices=mapOf(Area.FLOOR to Dirt.DUST)
+        choices=previousChoices()
+        tool=null
         finishScan()
     }
     // Only an existing player can rehearse in the emulator after a failed SDK scan.
@@ -151,7 +210,7 @@ class Session(
     fun rehearse() {
         if(!canRehearse || page!=Page.SCAN) return
         rehearsal=true
-        changePage(scanNext)
+        enterScannedMode()
     }
     fun reuseRoom() { if(page==Page.SCAN && reuse) finishScan() }
     private fun finishScan() {
@@ -159,7 +218,7 @@ class Session(
             val h=Hero(heroes.size,name,face)
             saveHero(h)
             login(h)
-        } else changePage(scanNext)
+        } else enterScannedMode()
     }
     fun login(h:Hero) {
         if(h !in heroes) return
@@ -168,9 +227,9 @@ class Session(
         saveHero(h.enter(today))
         layout=baseline
         selected=0
-        choices=mapOf(Area.FLOOR to Dirt.DUST)
-        coverage=0
-        realm=Realm.ASTRAL
+        choices=previousChoices()
+        coverage=if(simulatedDevice && room.demo) 100 else 0
+        realm=if(simulatedDevice) Realm.VILLA else Realm.ASTRAL
         changePage(Page.LOBBY)
         if(welcome) dialog=Dialog.HOLIDAY
     }
@@ -179,7 +238,8 @@ class Session(
 
     fun changePage(target:Page) {
         if(scanning || request.isNotEmpty()) return
-        if(target==Page.SETUP) { tool=null; configuring=false; selection=null }
+        selection=null
+        if(target==Page.SETUP) { tool=null; configuring=false }
         if(target==Page.LOBBY && room.demo) rehearsal=false
         if(target==Page.SETUP || target==Page.DESIGN) {
             if(room.demo && !rehearsal) { askScan(target); return }
@@ -189,8 +249,8 @@ class Session(
         page=target
         compact=false
         dialog=null
-        if(target==Page.ROLES) { coverage=0; tracked=false; rehearsal=false }
-        if(target==Page.ORGANIZE) { sorted=0; task=0; startClock() }
+        if(target==Page.ROLES) { coverage=0; tracked=false; rehearsal=false; selection=null }
+        environments=false
         message=when(target) {
             Page.DESIGN -> "拖动平面图试摆，现实家具仍在原位"
             Page.PLAY -> when {
@@ -202,18 +262,38 @@ class Session(
         }
     }
     fun back() {
-        if(scanning || request.isNotEmpty()) return
+        if(scanning || request.isNotEmpty()) {
+            request=""
+            scanning=false
+            if(page==Page.SCAN) {
+                scanFailed=false
+                quick=false
+                changePage(scanFrom)
+            }
+            message="已取消，原有资料保留"
+            return
+        }
         when(dialog) {
             Dialog.ENCOURAGE -> changePage(Page.LOBBY)
-            Dialog.EXIT,Dialog.HOLIDAY,Dialog.LEAVE -> dialog=null
+            Dialog.EXIT,Dialog.HOLIDAY,Dialog.LEAVE,Dialog.REPLACE_IDEAL -> dialog=null
             null -> when(page) {
                 Page.ROLES -> dialog=Dialog.EXIT
-                Page.LOBBY,Page.CREATE -> changePage(Page.ROLES)
-                Page.SCAN -> changePage(scanFrom)
+                Page.LOBBY -> when {
+                    compact -> compact=false
+                    environments -> environments=false
+                    else -> changePage(Page.ROLES)
+                }
+                Page.CREATE -> changePage(Page.ROLES)
+                Page.SCAN -> { quick=false; changePage(scanFrom) }
                 Page.SETUP -> if(configuring) { configuring=false; message="" } else changePage(Page.LOBBY)
                 Page.RESULT -> dialog=Dialog.ENCOURAGE
                 Page.PLAY -> { if(!paused) pause(); dialog=Dialog.LEAVE }
-                Page.ORGANIZE -> if(sorted>0) finishSorting() else changePage(Page.LOBBY)
+                Page.ORGANIZE -> when {
+                    compact -> compact=false
+                    arrangement.annotation!=null -> { arrangement.annotation=null; selection=null }
+                    arrangement.restored>0 && !arrangement.example -> finishSorting()
+                    else -> changePage(Page.LOBBY)
+                }
                 else -> changePage(Page.LOBBY)
             }
         }
@@ -226,10 +306,10 @@ class Session(
     }
     fun nextTheme() { if(canPreview) switchTheme(Realm.entries[(realm.ordinal+1)%Realm.entries.size]) }
     private fun startClock() { began=SystemClock.elapsedRealtime(); elapsed=0; paused=false }
-    fun elapsedSeconds()=(elapsed + if(paused) 0L else SystemClock.elapsedRealtime()-began)/1000
+    fun elapsedSeconds()=(elapsed + if(paused || began==0L) 0L else SystemClock.elapsedRealtime()-began)/1000
     fun pause() {
         val now=SystemClock.elapsedRealtime()
-        if(!paused) elapsed+=now-began else began=now
+        if(!paused && began!=0L) elapsed+=now-began else if(paused && began!=0L) began=now
         paused=!paused
         lift()
         preview=false
@@ -239,14 +319,17 @@ class Session(
         if((room.demo && !rehearsal) || page!=Page.SETUP) return false
         val game=Round(room,choices,date().toEpochDay().toInt(),exclusions)
         if(game.masks.isEmpty()) { message="没有可用区域，请重新扫描"; return false }
+        if(!rehearsal) prefs.edit { putString(preferenceKey,choices.entries.joinToString(",") { it.key.name+"="+it.value.name }) }
         active=0
         round=game
+        lastSound=0L
         game.realm=realm
         assisted=false
         revision++
         startClock()
+        began=0L
         changePage(Page.PLAY)
-        compact=!simulatedDevice
+        compact=true
         return true
     }
     fun selectMask(i:Int) { lift(); preview=false; active=i; revision++ }
@@ -258,6 +341,7 @@ class Session(
         cursor=p
         if(!physical && amount>0) assisted=true
         if(amount>0) {
+            if(began==0L) began=now
             revision++
             if(now-lastSound>175 || round.remaining==0) lastSound=now
         }
@@ -277,26 +361,21 @@ class Session(
             else "扫头   ${round.percent}%  ·  ${clockText(elapsedSeconds())}  ·  活动 ${round.activeMs/1000}s  ·  ≈ $calorie kcal"
         saveHero(hero.record(today,line,earned,real=!practice))
         encouragement=when {
-            practice -> "你已经亲手走完一次清洁练习了。下一次，就从最顺手的那一小块开始吧！"
+            practice -> "这次练习清除了 ${round.percent}% 的虚拟污渍。下次打扫时，就从最顺手的一小块开始吧！"
             hero.cleaned==1 -> "今天是你第一次戴上头显打扫，恭喜你！最难的第一步，你已经做到了。"
             hero.streak>1 -> "你已经连续打扫了 ${hero.streak} 天！最近 7 天一共动手 ${hero.week(today)} 次，太棒了！"
             else -> "最近 7 天，你已经打扫了 ${hero.week(today)} 次。每次动手，家里就多一块干净的地方！"
         }
         changePage(Page.RESULT)
     }
-    fun putAway() {
-        if(page!=Page.ORGANIZE) return
-        sorted++
-        task=(task+1)%tidyTasks.size
-        if(sorted==3) finishSorting()
-    }
     fun finishSorting() {
-        if(page!=Page.ORGANIZE || sorted==0) return
+        if(page!=Page.ORGANIZE || arrangement.example || arrangement.restored==0) return
         pause()
+        sorted=arrangement.restored
         sortingResult=true
         earned=sorted*5
         saveHero(hero.record(date(),"整理   $sorted 件   ·   ${clockText(elapsedSeconds())}",earned,items=sorted))
-        encouragement="又有 $sorted 件物品回到了自己的位置！你已经亲手整理了 ${hero.sorted} 件。"
+        encouragement="复扫确认 $sorted 件家具回到了原位。给自己留出的这片空间，值得庆祝！"
         changePage(Page.RESULT)
     }
     fun move(u:Float,v:Float) {
@@ -329,5 +408,4 @@ class Session(
     }
 }
 
-val tidyTasks=listOf("杯子" to "把一只杯子送回厨房", "书本" to "把一本书放回书架", "衣物" to "把一件衣服挂好或放进洗衣篮", "小物" to "挑一件随手放下的东西，送回它的家")
 fun clockText(seconds:Long)=String.format(java.util.Locale.US,"%02d:%02d",seconds/60,seconds%60)
