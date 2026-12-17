@@ -1,8 +1,12 @@
-# 扫境 · SweepScape
+# House Hero｜让每一次家务都看得见
+
+[产品目标与体验设计](PRODUCT_GOALS.md) · [交付计划与真机验证](docs/house-hero-plan.md) · [比赛评分表](docs/scoring.md)
+
+下文说明当前可运行原型。已有安装包与截图沿用早期名称「扫境 / SweepScape」。新体验、验收目标和后续功能见产品目标文档。
 
 在 PICO 透视房间里清除虚拟污渍，查看漏扫区域，再把同一间屋子切换成星月书院、深海遗迹、霓虹城或花园。Kotlin + Compose + PICO Spatial SDK 6.2.8 原型，参赛方向为 Spatial 空间应用创作。
 
-[评分说明和四小时真机计划](docs/scoring.md) · [PICO Space Program](https://spaceprogram-cn.picoxr.com/#criteria)
+[PICO Space Program](https://spaceprogram-cn.picoxr.com/#criteria)
 
 ## 试一局
 
