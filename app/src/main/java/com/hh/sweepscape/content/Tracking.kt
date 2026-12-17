@@ -39,7 +39,7 @@ private fun PlaneAnchor.surface(): Surface? {
     return Surface(kind,x,y,z,w,d,yaw,tris)
 }
 
-private suspend fun scan(session: Session) {
+private suspend fun scan(session: Session): Room? {
     val planes=mutableMapOf<String,PlaneAnchor>()
     val subscription=PlaneTrackingManager.subscribeAnchorUpdate { update ->
         synchronized(planes) {
@@ -68,8 +68,10 @@ private suspend fun scan(session: Session) {
         val surfaces=all.mapNotNull { it.surface() }.groupBy { it.area }
             .map { (_,list)-> list.maxBy { it.width*it.depth } }.sortedBy { it.area.ordinal }
         if(surfaces.none { it.area==Area.FLOOR }) {
-            session.message="未找到地面  ·  请检查权限及空间扫描，已保留原房间"
-            return
+            session.scanFailed=true
+            session.message=if(session.simulatedDevice) "未找到地面，请在模拟器选择日间客厅后重试"
+                else "未找到地面  ·  请检查权限及空间扫描，已保留原房间"
+            return null
         }
         val floor=surfaces.first { it.area==Area.FLOOR }
         val anchors=synchronized(meshes) { meshes.values.toList() }
@@ -93,9 +95,7 @@ private suspend fun scan(session: Session) {
                 .mapNotNull { (area,vertices)-> furnitureFromMesh(area,vertices,floor) }
         }
         android.util.Log.i("SweepScape","Scan: ${anchors.size} meshes, ${extra.size} mesh objects, ${surfaces.size} planes")
-        session.scanning=false
-        if(!session.start(Room((surfaces+extra).sortedBy { it.area.ordinal },false))) return
-        session.message="已识别 ${surfaces.size+extra.size} 个区域  ·  侧握键清扫  /  保持透视"
+        return Room((surfaces+extra).sortedBy { it.area.ordinal },false)
     } finally {
         meshEvents?.cancel()
         if(meshEvents!=null) runCatching { MeshTrackingManager.stop() }
@@ -127,16 +127,19 @@ fun Tracking(session: Session) {
                 activity.requestPermissions(arrayOf(permission),704)
                 withTimeoutOrNull(45000) { while(!granted()) delay(250) }
             }
-            if(!granted()) session.message="权限不可用  ·  可以继续模拟体验"
+            if(!granted()) session.message="请在系统设置中允许访问，再重试"
             else if(permission==HAND) {
                 session.tracked=true
                 session.message="左手捏合向右拉动换景  ·  右手捏合试摆"
             } else {
-                session.switchTheme(Realm.CLEAR)
                 session.preview=false
                 session.lift()
+                session.scanFailed=false
                 session.scanning=true
-                scan(session)
+                val result=scan(session)
+                session.scanning=false
+                session.request=""
+                if(result!=null) session.scanned(result)
             }
         } catch(e:CancellationException) { throw e }
         catch(e:Exception) {
@@ -150,23 +153,46 @@ fun Tracking(session: Session) {
     LaunchedEffect(session) {
         val provider=ControllerTrackingProvider()
         val grip=AtomicBoolean()
-        val listener=ControllerTrackingProvider.ControllerActionListener { grip.set(it.right.gripPressed) }
+        val back=AtomicBoolean()
+        val stick=java.util.concurrent.atomic.AtomicInteger()
+        val listener=ControllerTrackingProvider.ControllerActionListener {
+            grip.set(it.right.gripPressed)
+            back.set(it.right.bButtonPressed)
+            stick.set((it.right.thumbstickValue.x*100).toInt())
+        }
         try {
             provider.addControllerActionListener(listener)
             provider.start()
             var down=false
             var last=0L
+            var adjusted=0L
+            var backWasDown=false
             provider.dataFlow.collect { frame ->
                 val pose=frame.right
                 session.controller=pose!=null
                 val now=SystemClock.elapsedRealtime()
                 if(now-last<22) return@collect
                 last=now
+                val pressed=back.get()
+                if(pressed && !backWasDown) session.back()
+                backWasDown=pressed
+                val sample=pose?.let {
+                    val p=it.position
+                    val dir=it.rotation.rotateVector(Vector3(0f,0f,-1f))
+                    ToolPose(p.x,p.y-session.room.floor.y,p.z,dir.x,dir.z)
+                }
+                session.latest=sample
+                session.poseTime=now
+                val axis=stick.get()
+                if(session.canPreview && session.dialog==null && abs(axis)>60 && now-adjusted>100) {
+                    session.turn(session.coverage+if(axis>0) 5 else -5)
+                    adjusted=now
+                }
                 if(pose!=null && grip.get() && session.playing && !session.preview) {
                     val s=session.mask.surface
                     val p=pose.position
-                    val uv=if(session.project && s.area==Area.FLOOR)
-                        s.uv(p.x,p.y,p.z).takeIf { it.x in 0f..1f && it.z in 0f..1f }
+                    val tool=session.tool
+                    val uv=if(tool!=null && sample!=null) tool.contact(sample,s)
                     else s.ray(p,pose.rotation.rotateVector(Vector3(0f,0f,-1f)))
                     if(uv!=null) { session.sweep(uv,true); down=true }
                     else session.lift()

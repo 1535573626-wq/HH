@@ -52,7 +52,7 @@ class RoundTest {
     @Test fun allZonesAndDirtTypesFinishWithDemoPattern() {
         for(dirt in Dirt.entries) {
             val g=Round(room,Area.entries.associateWith { dirt },331)
-            assertEquals(5,g.masks.size)
+            assertEquals(3,g.masks.size)
             for(m in g.masks) {
                 val n=ceil(m.surface.depth/.43f).toInt()
                 for(j in 0 until n) {
@@ -113,7 +113,7 @@ class RoundTest {
         assertEquals(1,empty.surfaces.size)
     }
     @Test fun eachZoneHasIndependentProgress() {
-        val g=Round(room,mapOf(Area.FLOOR to Dirt.MUD,Area.WALL to Dirt.LAVA),3)
+        val g=Round(room,mapOf(Area.FLOOR to Dirt.MUD,Area.WINDOW to Dirt.LAVA),3)
         val wall=g.masks.last()
         val before=wall.cells.copyOf()
         g.stroke(g.masks.first(),Point(.75f,.74f),0,false)

@@ -3,13 +3,17 @@ package com.hh.sweepscape.content
 import kotlin.math.*
 import kotlin.random.Random
 
-enum class Realm(val title: String) { CLEAR("透视"), ASTRAL("星月书院"), TIDE("深海遗迹"), NEON("霓虹城"), GROVE("花园") }
+enum class Realm(val title: String, val texture: String) {
+    ASTRAL("太空站","orbit"), NEON("霓虹工厂","industrial"),
+    VILLA("海景别墅","villa"), GROVE("清新花园","grove")
+}
 enum class Dirt(val title: String, val tool: String) {
     MUD("泥渍","洗地机"), LEAVES("落叶","吸尘器"), DUST("灰尘","吸尘器"),
     WATER("水渍","抹布"), LAVA("岩浆","洗地机"), RIBBON("彩带","吸尘器"), FUR("猫毛","吸尘器")
 }
 enum class Area(val title: String, val upright: Boolean = false) {
-    FLOOR("地面"), SOFA("沙发"), TABLE("桌面"), WINDOW("玻璃",true), WALL("墙面",true)
+    FLOOR("地面"), SOFA("沙发"), TABLE("桌面"), WINDOW("窗户玻璃",true), WALL("墙面",true);
+    val cleanable get() = this == FLOOR || this == TABLE || this == WINDOW
 }
 data class Point(val x: Float, val z: Float) {
     fun distance(p: Point) = hypot(x-p.x, z-p.z)
@@ -80,6 +84,7 @@ class Mask(val surface: Surface, val dirt: Dirt, obstacles: List<Surface>, seed:
             val v = (i/cols+.5f)/rows
             val p = surface.world(u,v)
             if (surface.area == Area.FLOOR && (obstacles.any { it.contains(p,.06f) } || !surface.inside(p))) continue
+            if (dirt == Dirt.DUST) { cells[i]=4; continue }
             val dist = clusters.minOf { hypot((it.x-u)*surface.width,(it.z-v)*surface.depth) }
             val amount = .34f + .09f*sin(u*49)*cos(v*61) + .07f*rng.nextFloat()-dist
             if (scatter) {
@@ -134,9 +139,9 @@ class Mask(val surface: Surface, val dirt: Dirt, obstacles: List<Surface>, seed:
     }
 }
 
-class Round(val room: Room, choices: Map<Area,Dirt>, seed: Int) {
-    val masks = room.surfaces.mapNotNull { surface ->
-        choices[surface.area]?.let { Mask(surface,it,room.furniture,seed) }
+class Round(val room: Room, choices: Map<Area,Dirt>, seed: Int, exclusions:List<Surface> = emptyList()) {
+    val masks = room.surfaces.filter { it.area.cleanable }.mapNotNull { surface ->
+        choices[surface.area]?.let { Mask(surface,it,room.furniture+exclusions,seed) }
     }.filter { it.total>0 }
     var realm = Realm.ASTRAL
     val total = masks.sumOf { it.total }
@@ -152,17 +157,17 @@ class Round(val room: Room, choices: Map<Area,Dirt>, seed: Int) {
     private var previousMask: Mask?=null
 
     fun lift() { previous=null }
-    fun stroke(mask: Mask, uv: Point, ms: Long, physical: Boolean): Int {
+    fun stroke(mask: Mask, uv: Point, ms: Long, physical: Boolean, radius:Float=if(physical) .15f else .28f): Int {
         if(mask !in masks || uv.x !in 0f..1f || uv.z !in 0f..1f) { lift(); return 0 }
         val dt = ms-lastTick
         val old = previous?.takeIf { previousMask==mask && dt in 0..220 }
         val distance = if(old==null) 0f else hypot((old.x-uv.x)*mask.surface.width,(old.z-uv.z)*mask.surface.depth)
-        val continuous = old!=null && (!physical || distance<.55f)
+        val continuous = old!=null && (!physical || distance<min(.55f,.035f+.003f*dt))
         if(physical && continuous && distance>.002f) activeMs+=dt
         lastTick=ms
         previous=uv
         previousMask=mask
-        val removed=mask.erase(if(continuous) old!! else uv,uv,if(physical) .15f else .28f)
+        val removed=mask.erase(if(continuous) old!! else uv,uv,radius)
         if(removed>0) {
             if(ms-lastHit>1500) combo=0
             val milestones=percent - 100*(total-remaining-removed)/total
