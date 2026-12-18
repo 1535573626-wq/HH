@@ -110,8 +110,8 @@ private fun fitCluster(area:Area,largest:List<Vertex>):Surface? {
 }
 
 fun Room.withProxies():List<Surface> {
-    val pieces=furniture.filter { it.area==Area.TABLE || it.area==Area.SOFA || it.area==Area.CHAIR }
-        .sortedWith(compareBy({ it.area.ordinal },{ it.x },{ it.z })).take(18).toMutableList()
+    val pieces=furniture.filter { it.area.movable }
+        .sortedWith(compareBy({ it.area.ordinal },{ it.x },{ it.z })).take(32).toMutableList()
     if(pieces.isNotEmpty()) return pieces
     val f=floor
     for(area in listOf(Area.SOFA,Area.TABLE)) {

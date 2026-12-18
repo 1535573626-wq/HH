@@ -19,6 +19,7 @@ android {
         ndk { abiFilters.add("arm64-v8a") }
     }
 
+    androidResources { noCompress.add("tflite") }
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -50,6 +51,8 @@ dependencies {
     implementation(libs.spatial.ui.design)
     implementation(libs.spatial.ui.sense)
     implementation(libs.spatial.ui.tracking)
+    implementation(libs.spatial.ml.securemr)
+    implementation(libs.spatial.ml.readback)
     implementation(libs.androidx.ui.tooling)
     implementation(libs.androidx.annotation)
     implementation(libs.androidx.appcompat)

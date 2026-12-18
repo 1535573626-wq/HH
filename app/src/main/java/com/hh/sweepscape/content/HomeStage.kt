@@ -26,6 +26,7 @@ private fun Entity.place(x:Float,y:Float,z:Float,pitch:Float=0f,yaw:Float=0f) {
 
 private class Decor(val parent:Entity,val s:Session) {
     val furniture=mutableListOf<Entity>()
+    private val scanDetails=mutableMapOf<Int,Entity>()
     val halo=Entity()
     val aqua=UnlitMaterial.create().apply { setBaseColor(Color4(.22f,1f,.88f,1f)) }
     val contour=UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
@@ -70,10 +71,44 @@ private class Decor(val parent:Entity,val s:Session) {
             s.room.details[item]?.let { triangles->
                 runCatching { triangleMesh(triangles,"surface_$number") }.onSuccess { mesh->
                     surfaces+=mesh
-                    root.addChild(ModelEntity(mesh,contour))
+                    val outline=ModelEntity(mesh,contour)
+                    outline.enabled=false
+                    scanDetails[number]=outline
+                    root.addChild(outline)
                 }.onFailure { android.util.Log.w("SweepScape","Furniture detail unavailable",it) }
             }
             val w=item.width; val top=(item.y-floor.y).coerceIn(.28f,1.4f); val d=item.depth
+            if(item.area==Area.BED) {
+                root.block(0f,top*.31f,0f,w,top*.62f,d,wood)
+                root.block(0f,top*.72f,0f,w,.25f*top,d,cloth)
+                root.block(0f,top*.85f,d*.15f,w,.24f*top,d*.68f,edge)
+                root.block(0f,top*.97f,-d*.1f,w,.012f,d*.045f,trim)
+                for(sign in listOf(-1,1)) root.block(w*.235f*sign,top*.93f,-d*.34f,w*.42f,top*.15f,d*.22f,cloth)
+                return@forEachIndexed
+            }
+            if(item.area==Area.CABINET) {
+                root.block(0f,top*.5f,0f,w,top,d,wood)
+                for(sign in listOf(-1,1)) {
+                    root.block(w*.245f*sign,top*.5f,d*.5f,w*.468f,top*.96f,.018f,edge)
+                    root.block(w*.07f*sign,top*.6f,d*.5f+.015f,.018f,top*.14f,.024f,shine)
+                }
+                root.block(0f,.045f,d*.5f,w*.9f,.012f,.024f,trim)
+                return@forEachIndexed
+            }
+            if(item.area==Area.PLANT) {
+                root.block(0f,top*.17f,0f,w*.55f,top*.34f,d*.55f,wood)
+                root.block(0f,top*.32f,0f,w*.6f,top*.07f,d*.6f,trim)
+                root.block(0f,top*.56f,0f,.028f,top*.5f,.028f,wood)
+                for(j in 0..6) {
+                    val a=j*2.4f
+                    val leaf=Vector3(w*.28f,top*.2f,d*.29f)
+                    val shape=shapes.getOrPut(leaf) { MeshResource.createBox(leaf,minOf(leaf.x,leaf.y,leaf.z)*.45f) }
+                    root.addChild(ModelEntity(shape,if(j%2==0) cloth else edge).apply {
+                        place(w*.24f*sin(a),top*(.5f+j*.064f),d*.24f*cos(a),-28f,j*137.5f)
+                    })
+                }
+                return@forEachIndexed
+            }
             val chair=item.area==Area.CHAIR
             val h=if(chair) min(.46f,top*.65f) else top
             val sofa=item.area==Area.SOFA
@@ -104,6 +139,8 @@ private class Decor(val parent:Entity,val s:Session) {
     }
     fun arrange() {
         val target=s.layout.getOrNull(s.gaze)
+        val focus=s.pick?.index ?: if(s.compact) s.gaze else s.selected
+        scanDetails.forEach { (index,entity)->entity.enabled=index==focus }
         halo.enabled=s.compact && s.pick==null && target!=null
         if(target!=null && halo.enabled) {
             val h=(target.y-s.room.floor.y).coerceIn(.28f,1.4f)
@@ -217,10 +254,11 @@ private fun RoomScene(s:Session) {
             content.addEntity(layer)
         }
     }
-    LaunchedEffect(panelsById.size,s.page,s.round,s.visibleWindow) {
+    LaunchedEffect(panelsById.size,s.page,s.round,s.visibleWindow,s.compact,s.dialog) {
+        val hud=(s.compact && s.dialog==null) || s.visibleWindow.isEmpty()
         panelsById["reopen"]?.enabled=s.visibleWindow.isEmpty()
-        panelsById["clock"]?.enabled=s.page==Page.PLAY || s.page==Page.ORGANIZE
-        panelsById["radar"]?.enabled=s.page==Page.PLAY || s.design || s.page==Page.ORGANIZE
+        panelsById["clock"]?.enabled=hud && (s.page==Page.PLAY || s.page==Page.ORGANIZE)
+        panelsById["radar"]?.enabled=hud && (s.page==Page.PLAY || s.design || s.page==Page.ORGANIZE)
         for(zone in zones) panelsById[zone.area.name]?.enabled=
             s.page==Page.PLAY && s.round.masks.any { it.surface.area==zone.area }
     }
@@ -230,7 +268,7 @@ private fun RoomScene(s:Session) {
     if(s.page==Page.PLAY) stains?.let { Debris(s,it) }
     DisposableEffect(decor) { val owned=decor; onDispose { owned?.close() } }
     LaunchedEffect(decor,s.realm,s.design) { decor?.style() }
-    LaunchedEffect(decor,s.layout,s.design,s.pick,s.gaze,s.compact) { decor?.arrange() }
+    LaunchedEffect(decor,s.layout,s.design,s.pick,s.gaze,s.compact,s.selected) { decor?.arrange() }
     LaunchedEffect(camera) {
         while(true) {
             delay(if(s.design || s.gripStage==GripStage.AIM) 32 else 80)

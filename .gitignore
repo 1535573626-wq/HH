@@ -36,3 +36,11 @@ google-services.json
 # Source drop. Packaged models are in app/src/main/assets/tripo/
 /tripo/
 .kotlin/
+
+# Optional local ML weights, private testing and environment files
+/app/src/main/assets/tools_mobilenet.tflite
+/field-test/
+.env
+.env.*
+*.p12
+*.pem

@@ -1,6 +1,7 @@
 package com.hh.sweepscape.content
 
 import android.graphics.*
+import androidx.core.graphics.createBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -11,7 +12,7 @@ import kotlin.math.*
 private val sprites by lazy {
     val colors=intArrayOf(0xFFD3531A.toInt(),0xFFF6A31D.toInt(),0xFFDF3933.toInt(),0xFFB46924.toInt(),0xFFFFCA46.toInt())
     List(48) { i->
-        val bitmap=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888)
+        val bitmap=createBitmap(96,96)
         val c=Canvas(bitmap)
         c.translate(48f,48f)
         c.rotate(i*137.51f)

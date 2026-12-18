@@ -145,9 +145,10 @@ private fun SurfaceField(s:Session,area:Area,modifier:Modifier,map:Boolean,hud:B
         }
     }
     val perimeter=remember(s.room,map) { if(map && area==Area.FLOOR) s.room.floor.perimeter() else emptyList() }
-    val walls=remember(s.room,map) {
-        if(!map) emptyList() else s.room.shell?.faces.orEmpty().asSequence()
-            .filter { it.part==ShellPart.WALL }.mapNotNull { face ->
+    val walls=remember(s.room,map,hud,area) {
+        if(!map || hud || area!=Area.FLOOR) emptyList() else s.room.shell?.faces.orEmpty().asSequence()
+            .filter { it.part==ShellPart.WALL && abs(it.u.z*it.v.x-it.u.x*it.v.z)<it.area*.4f }
+            .mapNotNull { face ->
                 val a=Point(face.a.x,face.a.z)
                 val b=Point(face.b.x,face.b.z)
                 val c=Point(face.c.x,face.c.z)
@@ -221,6 +222,14 @@ private fun SurfaceField(s:Session,area:Area,modifier:Modifier,map:Boolean,hud:B
                 drawCircle(mint.copy(.18f),size.minDimension*.072f,loc)
                 drawCircle(mint,size.minDimension*.026f,loc)
             }
+        }
+        if(s.playing && mask!=null && s.mask===mask) mask.gap?.let { target->
+            val p=Offset(target.x*size.width,target.z*size.height)
+            val r=if(map) size.minDimension*.054f else size.width*.11f/mask.surface.width
+            val line=max(2f,r*.14f)
+            drawCircle(Color(0xCA12243F),r,p,style=Stroke(line*2))
+            for(i in 0..3) drawArc(Color(0xFFFFDF8D),i*90f+10f,70f,false,
+                p-Offset(r,r),Size(r*2,r*2),style=Stroke(line,cap=StrokeCap.Round))
         }
         if(s.page==Page.PLAY && s.mask.surface.area==area && s.cursor==null && !map) s.handAim?.let { p->
             val dot=Offset(p.x*size.width,p.z*size.height)

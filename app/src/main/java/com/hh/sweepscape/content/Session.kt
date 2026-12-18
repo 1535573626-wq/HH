@@ -106,6 +106,7 @@ class Session(
         offset=null
         gripStage=if(on) GripStage.AIM else GripStage.OFF
         gripHint=if(on) "${gripHand}手握杆，低头对准扫头" else ""
+        if(on) { useTracker=false; if(usedTracker) assisted=true }
         if(on && !tracked) request=HAND
     }
     fun gripFrame(hand:Palm?,pinch:Float?,now:Long) {
@@ -161,12 +162,33 @@ class Session(
     var tool by mutableStateOf<Tool?>(null)
     var configuring by mutableStateOf(false)
     var implementIndex by mutableIntStateOf(0)
-    val toolNames=listOf("吸尘器","扫把","洗地机")
+    val toolNames=Implement.entries.map { it.title }
+    var toolMenu by mutableStateOf(false)
+    var useTracker by mutableStateOf(false)
+    var trackerHint by mutableStateOf("")
+    var trackerLock=HeadLock()
+    var trackerPose:HeadPose?=null
+    var trackerCalibrated by mutableStateOf(false)
+    var usedTracker by mutableStateOf(false)
+        private set
+    fun chooseImplement(device:Implement) {
+        implementIndex=device.ordinal
+        widthCm=device.widthCm
+    }
+    fun startWithTool() {
+        if(page!=Page.SETUP || request.isNotEmpty()) return
+        tool=null
+        choices=mapOf(Area.FLOOR to (choices[Area.FLOOR] ?: Dirt.LEAVES))
+        val tracker=useTracker
+        if(start()) {
+            if(tracker) startTracker() else grip(true)
+        }
+    }
     var widthCm by mutableIntStateOf(30)
     var offsetCm by mutableIntStateOf(0)
     var latest:ToolPose?=null
     var poseTime=0L
-    val radius get()=(if(holding) widthCm else tool?.widthCm ?: 56)*.005f
+    val radius get()=(if(holding || useTracker) widthCm else tool?.widthCm ?: 56)*.005f
     fun calibrate() {
         val p=latest
         if(p==null || !p.isValid() || SystemClock.elapsedRealtime()-poseTime>300) {
@@ -267,11 +289,15 @@ class Session(
     private var elapsed=0L
     val design get()=page==Page.DESIGN
     val playing get()=page==Page.PLAY && !paused && dialog==null && !scanning
-    val practice get()=room.demo || simulatedDevice || assisted || tool==null
+    var confirmedChore by mutableStateOf(false)
+        private set
+    private var gripOnly=true
+    private var settledDay:LocalDate?=null
+    val canConfirmChore get()=page==Page.RESULT && !sortingResult && dialog==null && !simulatedDevice &&
+        !room.demo && !confirmedChore && usedGrip && gripOnly && round.activeMs>=1000 && settledDay!=null
+    val practice get()=!confirmedChore && (room.demo || simulatedDevice || assisted || (tool==null && !usedTracker))
     val calorie get()=round.kcal(hero.weight).roundToInt()
-    val clearedArea get()=round.masks.sumOf {
-        if(it.dirt!=Dirt.DUST) 0.0 else it.surface.width.toDouble()*it.surface.depth*(it.total-it.left)/it.cells.size
-    }
+    val clearedArea get()=round.masks.sumOf { it.sweptArea }
     val layoutKey get()="hero.${hero.id}.layout_"+(room.surfaces+baseline.filter { it.area==Area.CHAIR }).joinToString { "${it.area}:${(it.width*10).roundToInt()}:${(it.depth*10).roundToInt()}" }
 
     private fun saveHero(h:Hero) {
@@ -350,7 +376,8 @@ class Session(
         if(scanning || request.isNotEmpty()) return
         if(holding && target!=Page.PLAY) grip(false)
         selection=null
-        if(target==Page.SETUP) { tool=null; configuring=false }
+        toolMenu=false
+        if(target==Page.SETUP) { tool=null; configuring=false; useTracker=false }
         if(target==Page.LOBBY && room.demo) rehearsal=false
         if(target==Page.SETUP || target==Page.DESIGN) {
             if(room.demo && !rehearsal) { askScan(target); return }
@@ -406,7 +433,7 @@ class Session(
                 }
                 Page.CREATE -> changePage(Page.ROLES)
                 Page.SCAN -> { quick=false; changePage(scanFrom) }
-                Page.SETUP -> if(configuring) { configuring=false; message="" } else changePage(Page.LOBBY)
+                Page.SETUP -> if(toolMenu) { toolMenu=false; message="" } else if(configuring) { configuring=false; message="" } else changePage(Page.LOBBY)
                 Page.DESIGN -> if(!compact) compact=true else changePage(Page.LOBBY)
                 Page.RESULT -> dialog=Dialog.ENCOURAGE
                 Page.PLAY -> { if(!paused) pause(); dialog=Dialog.LEAVE }
@@ -424,7 +451,11 @@ class Session(
         realm=next
         round.realm=next
     }
-    fun nextTheme() { if(canPreview) switchTheme(Realm.entries[(realm.ordinal+1)%Realm.entries.size]) }
+    fun nextTheme() {
+        if(dialog!=null || request.isNotEmpty() || scanning) return
+        if(canPreview || page==Page.PLAY || page==Page.ORGANIZE)
+            switchTheme(Realm.entries[(realm.ordinal+1)%Realm.entries.size])
+    }
     private fun startClock() { began=SystemClock.elapsedRealtime(); elapsed=0; paused=false }
     fun elapsedSeconds()=(elapsed + if(paused || began==0L) 0L else SystemClock.elapsedRealtime()-began)/1000
     fun pause() {
@@ -448,6 +479,11 @@ class Session(
         game.realm=realm
         assisted=false
         usedGrip=false
+        usedTracker=false
+        confirmedChore=false
+        gripOnly=true
+        settledDay=null
+        useTracker=false
         revision++
         startClock()
         began=0L
@@ -457,13 +493,16 @@ class Session(
     }
     fun selectMask(i:Int) { lift(); preview=false; active=i; revision++ }
     fun sweep(p: Point, physical:Boolean=false,estimate:Boolean=false) {
+        if(useTracker && (!physical || !trackerCalibrated || crownLevel==0 || !compact)) return
         if(crownLevel>50 || !playing || holding!=estimate || (tool!=null && !physical && !simulatedDevice)) return
         val now=SystemClock.elapsedRealtime()
         val was=mask
-        val amount=round.stroke(was,p,now,estimate || (physical && tool!=null && !simulatedDevice),radius)
+        val amount=round.stroke(was,p,now,estimate || (physical && (tool!=null || useTracker) && !simulatedDevice),radius)
         cursor=p
         if(!physical && amount>0) assisted=true
         if(amount>0) {
+            if(useTracker) usedTracker=true
+            if(!estimate) gripOnly=false
             if(began==0L) began=now
             revision++
             if(now-lastSound>175 || round.remaining==0) lastSound=now
@@ -479,18 +518,33 @@ class Session(
         if(!paused) pause()
         today=date()
         sortingResult=false
+        settledDay=today
         earned=if(practice) 0 else max(1,round.percent)
         val line=if(usedGrip) "扫头估算练习   ${round.percent}%   ·   ${clockText(elapsedSeconds())}"
             else if(practice) "练习   ${round.percent}%   ·   ${clockText(elapsedSeconds())}"
             else "扫头   ${round.percent}%  ·  ${clockText(elapsedSeconds())}  ·  活动 ${round.activeMs/1000}s  ·  ≈ $calorie kcal"
         saveHero(hero.record(today,line,earned,real=!practice))
+        congratulate()
+        changePage(Page.RESULT)
+    }
+    // Promote only a continuous, user-confirmed real tool session. Keep one
+    // history item and label its provenance, even when no tracker is present.
+    fun confirmChore() {
+        if(!canConfirmChore) return
+        val day=settledDay ?: return
+        confirmedChore=true
+        earned=max(1,round.percent)
+        val line="本人确认打扫   ${round.percent}%  ·  ${clockText(elapsedSeconds())}  ·  单手估算 ≈ $calorie kcal"
+        saveHero(hero.copy(records=hero.records.drop(1)).record(day,line,earned,real=true))
+        congratulate()
+    }
+    private fun congratulate() {
         encouragement=when {
             practice -> "这次练习清除了 ${round.percent}% 的虚拟污渍。下次打扫时，就从最顺手的一小块开始吧！"
             hero.cleaned==1 -> "今天是你第一次戴上头显打扫，恭喜你！最难的第一步，你已经做到了。"
             hero.streak>1 -> "你已经连续打扫了 ${hero.streak} 天！最近 7 天一共动手 ${hero.week(today)} 次，太棒了！"
             else -> "最近 7 天，你已经打扫了 ${hero.week(today)} 次。每次动手，家里就多一块干净的地方！"
         }
-        changePage(Page.RESULT)
     }
     fun finishSorting() {
         if(page!=Page.ORGANIZE || arrangement.example || arrangement.restored==0) return

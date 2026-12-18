@@ -11,6 +11,82 @@ import org.junit.Assert.*
 class SessionTest {
     private val context=InstrumentationRegistry.getInstrumentation().targetContext
 
+    @Test fun calibratedGripNeedsExplicitConfirmationAndNeverDuplicatesARecord() {
+        for(sim in listOf(true,false)) {
+            val prefs=context.getSharedPreferences("test-chore",0)
+            prefs.edit().clear().commit()
+            val s=Session(prefs,sim)
+            s.create()
+            s.confirmName()
+            s.scanned(Room.studio().copy(demo=false))
+            s.crown(25)
+            s.changePage(Page.SETUP)
+            s.choices=mapOf(Area.FLOOR to Dirt.DUST)
+            s.tracked=true
+            s.startWithTool()
+            val palm=Palm(0f,.82f,-1f,true)
+            s.focus=Point(0f,-1.65f)
+            s.focusTime=100L
+            s.gripFrame(palm,0f,100L)
+            s.gripFrame(palm,1f,120L)
+            repeat(5) { s.gripFrame(palm,0f,140L+it*20) }
+            s.gripFrame(palm,1f,240L)
+            assertTrue(s.usedGrip)
+            s.sweep(Point(.5f,.5f),estimate=true)
+            s.round.lift()
+            repeat(15) { s.round.stroke(s.mask,Point(.5f+it*.01f,.5f),it*100L,true) }
+            s.finishCleaning()
+            assertTrue(s.practice)
+            assertEquals(!sim,s.canConfirmChore)
+            s.confirmChore()
+            s.confirmChore()
+            assertEquals(1,s.hero.records.size)
+            assertEquals(if(sim) 0 else 1,s.hero.cleaned)
+            assertEquals(!sim,s.hero.records.single().contains("本人确认"))
+            assertFalse(s.canConfirmChore)
+        }
+    }
+
+    @Test fun trackedToolRequiresCalibrationAndVisibleFloor() {
+        val prefs=context.getSharedPreferences("test-tracked-tool",0)
+        prefs.edit().clear().commit()
+        val s=Session(prefs,false)
+        s.create()
+        s.confirmName()
+        s.scanned(Room.studio().copy(demo=false))
+        s.crown(20)
+        s.changePage(Page.SETUP)
+        s.chooseImplement(Implement.BROOM)
+        s.useTracker=true
+        s.choices=mapOf(Area.FLOOR to Dirt.DUST,Area.TABLE to Dirt.MUD)
+        s.startWithTool()
+        assertTrue(s.useTracker)
+        assertFalse(s.holding)
+        assertEquals(.18f,s.radius,.001f)
+        assertEquals(1,s.round.masks.size)
+        val c=Point(.5f,.5f)
+        s.sweep(c,true)
+        s.trackerPose=HeadPose(7,Point(0f,0f),.08f,android.os.SystemClock.elapsedRealtime())
+        s.calibrateTracker()
+        assertTrue(s.trackerCalibrated)
+        s.sweep(c)
+        s.crown(0)
+        s.sweep(c,true)
+        s.crown(65)
+        assertTrue(s.paused)
+        s.sweep(c,true)
+        assertEquals(0,s.mask.sweptCells)
+        s.crown(20)
+        s.pause()
+        s.sweep(c,true)
+        assertTrue(s.clearedArea>0)
+        assertFalse(s.practice)
+        s.finishCleaning()
+        assertEquals(1,s.hero.cleaned)
+        s.changePage(Page.SETUP)
+        assertFalse(s.useTracker)
+    }
+
     @Test fun layoutsAndThemesPreserveCleaning() {
         val prefs=context.getSharedPreferences("test-session",0)
         prefs.edit().clear().commit()
@@ -24,6 +100,11 @@ class SessionTest {
         s.sweep(Point(.9f,.4f))
         val before=s.mask.cells.copyOf()
         val score=s.round.score
+        val initial=s.realm
+        s.nextTheme()
+        assertNotEquals(initial,s.realm)
+        assertEquals(s.realm,s.round.realm)
+        assertArrayEquals(before,s.mask.cells)
         s.switchTheme(Realm.VILLA)
         s.changePage(Page.DESIGN)
         s.nudge(.25f,0f)

@@ -80,6 +80,14 @@ class Mask(val surface: Surface, val dirt: Dirt, obstacles: List<Surface>, seed:
     val cols = (surface.width*28).roundToInt().coerceIn(16,180)
     val rows = (surface.depth*28).roundToInt().coerceIn(16,180)
     val cells = ByteArray(cols*rows)
+    // Coverage is independent of particle density. Holes, furniture and
+    // manual exclusions never enter the set of available cells.
+    private val unswept=BooleanArray(cells.size)
+    var sweptCells=0
+        private set
+    val sweptArea get()=surface.width.toDouble()*surface.depth*sweptCells/cells.size
+    var gap:Point?=null
+        private set
     val total: Int
     var left: Int
         private set
@@ -94,6 +102,7 @@ class Mask(val surface: Surface, val dirt: Dirt, obstacles: List<Surface>, seed:
             val v = (i/cols+.5f)/rows
             val p = surface.world(u,v)
             if (surface.area == Area.FLOOR && (obstacles.any { it.contains(p,.06f) } || !surface.inside(p))) continue
+            unswept[i]=true
             if(dirt==Dirt.LEAVES) {
                 // Cover the accessible floor with a jittered layer, even in large spaces.
                 val density=(surface.width*surface.depth*100f/cells.size).coerceIn(.10f,.92f)
@@ -142,15 +151,34 @@ class Mask(val surface: Surface, val dirt: Dirt, obstacles: List<Surface>, seed:
         val z1=((max(start.z,end.z)+radius/h)*rows).toInt().coerceAtMost(rows-1)
         for (z in z0..z1) for(x in x0..x1) {
             val i=z*cols+x
-            if(cells[i].toInt()==0) continue
+            if(!unswept[i]) continue
             val a=((x+.5f)/cols-start.x)*w; val b=((z+.5f)/rows-start.z)*h
             val t=if(len2<1e-9f) 0f else ((a*dx+b*dz)/len2).coerceIn(0f,1f)
             if ((a-dx*t).pow(2)+(b-dz*t).pow(2) <= radius*radius) {
-                cells[i]=0
-                n++
+                unswept[i]=false
+                sweptCells++
+                if(cells[i]>0) {
+                    cells[i]=0
+                    n++
+                }
             }
         }
         left-=n
+        if(n>0 && left*4<=total) {
+            // Keep a stable target until it is cleared. Only choose actual dirt.
+            val old=gap
+            if(old==null || cells[(old.z*rows).toInt()*cols+(old.x*cols).toInt()].toInt()==0) {
+                var nearest=Float.POSITIVE_INFINITY
+                gap=null
+                if(left>0) for(i in cells.indices) {
+                    if(cells[i].toInt()==0) continue
+                    val u=(i%cols+.5f)/cols
+                    val v=(i/cols+.5f)/rows
+                    val dist=((u-end.x)*w).pow(2)+((v-end.z)*h).pow(2)
+                    if(dist<nearest) { nearest=dist; gap=Point(u,v) }
+                }
+            }
+        }
         return n
     }
 }

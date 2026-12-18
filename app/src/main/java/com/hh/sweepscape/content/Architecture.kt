@@ -56,6 +56,51 @@ class Architecture {
     }
 }
 
+// During chores, keep all virtual architecture above the working area.
+fun overhead(theme:Realm,f:Surface):Architecture=Architecture().apply {
+    val w=max(2.15f,f.width*.5f)
+    val d=max(2.15f,f.depth*.5f)
+    for(i in 0..3) {
+        val angle=i*PI.toFloat()/2
+        val x=sin(angle)*w
+        val z=-cos(angle)*d
+        fun detail(color:Int,offset:Float,y:Float,width:Float,height:Float) {
+            box(color,x+cos(angle)*offset,y,z+sin(angle)*offset,width,height,.07f,-angle)
+        }
+        when(theme) {
+            Realm.ASTRAL -> {
+                globe(0x6A9CDE,x,2.72f,z,.285f,.285f,.285f,20)
+                ring(0xBDF1FF,x,2.72f,z,.38f,.093f,.55f)
+                ring(0x4976C1,x,2.72f,z,.51f,.024f,.55f)
+                for(j in -5..5) if(abs(j)>1) detail(0xD9F4FF,j*.32f,2.48f+.28f*cos(j*7f),.036f,.036f)
+            }
+            Realm.NEON -> {
+                detail(0x302957,0f,2.65f,3.8f,.14f)
+                for(j in -8..8) {
+                    detail(if(j%3==0) 0xFC308C else 0x43EFFF,j*.22f,2.52f,.18f,.033f)
+                    detail(0x8734E5,j*.22f,2.79f,.15f,.14f+.12f*cos(j*1.3f))
+                }
+            }
+            Realm.VILLA -> {
+                detail(0xB07743,0f,2.91f,3.4f,.095f)
+                for(j in -2..2) {
+                    detail(0xB07743,j*.49f,2.77f,.018f,.33f)
+                    globe(0xFFF3C7,x+cos(angle)*j*.49f,2.53f,z+sin(angle)*j*.49f,.128f,.09f,.128f)
+                }
+            }
+            Realm.GROVE -> {
+                detail(0x7F5733,0f,2.72f,3.75f,.062f)
+                for(j in -7..7) {
+                    val dx=x+cos(angle)*j*.25f
+                    val dz=z+sin(angle)*j*.25f
+                    globe(if(j%2==0) 0x418565 else 0x82C064,dx,2.67f+.09f*cos(j*2f),dz,.24f,.16f,.24f,8)
+                    if(j%3==0) globe(0xFFD469,dx,2.41f,dz,.057f,.072f,.057f,8)
+                }
+            }
+        }
+    }
+}
+
 fun architecture(theme:Realm,f:Surface):Architecture=Architecture().apply {
     val random=Random(71)
     val station=theme==Realm.ASTRAL
@@ -150,45 +195,40 @@ fun architecture(theme:Realm,f:Surface):Architecture=Architecture().apply {
 
 fun triangleMesh(vertices:List<Vertex>,name:String):MeshResource {
     require(vertices.size in 3..65535 && vertices.size%3==0)
-    val descriptor=RawMeshDescriptorBuilder().use { builder ->
-        builder.streamLayout(RawMeshStreamLayout(bufferSlot=0,stride=12))
-            .streamAttribute(RawMeshStreamAttribute(attribute=MeshVertexAttribute.POSITION,
-                valueType=MeshVertexAttributeType.FLOAT3))
-            .vertexCount(vertices.size).indexCount(vertices.size)
-            .indexType(MeshIndexSizeType.UNSIGNED_SHORT).isDynamic(false)
-            .boundingBox(BoundingBox(center=Vector3.ZERO,halfExtent=Vector3(100f,100f,100f)))
-            .addSubMesh(0,vertices.size,0,name,PrimitiveType.TRIANGLES).build()
+    // Supply every attribute sampled by UnlitMaterial. A position-only stream
+    // can expose unrelated vertex memory as tint on the 6.2 emulator.
+    val positions=vertices.map { Vector3(it.x,it.y,it.z) }
+    val white=Color4(1f,1f,1f,1f)
+    val uv=Vector2(0f,0f)
+    val normals=ArrayList<Vector3>(positions.size)
+    for(i in positions.indices step 3) {
+        val a=positions[i+1]-positions[i]
+        val b=positions[i+2]-positions[i]
+        val x=a.y*b.z-a.z*b.y
+        val y=a.z*b.x-a.x*b.z
+        val z=a.x*b.y-a.y*b.x
+        val n=sqrt(x*x+y*y+z*z)
+        val normal=if(n>.000001f) Vector3(x/n,y/n,z/n) else Vector3(0f,1f,0f)
+        repeat(3) { normals.add(normal) }
     }
-    return descriptor.use { desc-> RawMesh.create(desc).use { raw->
-        check(raw.populateVertexBuffer(0) { bytes->
-            vertices.forEachIndexed { i,v->
-                bytes.putFloat(i*12,v.x)
-                bytes.putFloat(i*12+4,v.y)
-                bytes.putFloat(i*12+8,v.z)
-            }
-            true
-        })
-        check(raw.populateIndicesBuffer { bytes->
-            for(i in vertices.indices) bytes.putShort(i*2,i.toShort())
-            true
-        })
-        MeshResource.createWithRawMesh(raw,name)
-    } }
+    return MeshResource.createWithMeshModel(MeshModel(positions,positions.indices.toList(),
+        normals=normals,uv0=List(vertices.size) { uv },colors=List(vertices.size) { white }),name=name)
 }
 
 @Composable
 fun EnvironmentModel(s:Session,parent:Entity) {
     val theme=s.realm
     val f=s.room.floor
-    if(s.coverage==0 || (s.coverage<=50 && (s.scanning || s.page in listOf(Page.PLAY,Page.ORGANIZE)))) return
-    LaunchedEffect(parent,theme) {
+    if(s.coverage==0 || s.scanning) return
+    val working=s.coverage<=50 && s.page in listOf(Page.PLAY,Page.ORGANIZE)
+    LaunchedEffect(parent,theme,working) {
         val shapes=mutableListOf<MeshResource>()
         val paints=mutableListOf<UnlitMaterial>()
         val root=Entity()
         parent.addChild(root)
         try {
             root.components[TransformComponent::class.java]!!.setPosition(Vector3(f.x,f.y,f.z))
-            val scene=withContext(Dispatchers.Default) { architecture(theme,f) }
+            val scene=withContext(Dispatchers.Default) { if(working) overhead(theme,f) else architecture(theme,f) }
             for((color,points) in scene.parts) {
                 val material=UnlitMaterial.create()
                 paints+=material

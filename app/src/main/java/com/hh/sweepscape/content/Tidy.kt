@@ -3,7 +3,7 @@ package com.hh.sweepscape.content
 import kotlin.math.*
 
 // Propose a one-session reference from the scanned room. With no personal
-// baseline, only infer an outlier relative to a consistent row beside a table.
+// baseline, require a consistent row beside a table or a single empty seat in a regular row.
 fun Blueprint.suggestTidy(floor:Surface):Blueprint? {
     val seats=items.filter { it.area==Area.CHAIR }
     val options=mutableMapOf<Footprint,MutableList<Footprint>>()
@@ -24,6 +24,31 @@ fun Blueprint.suggestTidy(floor:Surface):Blueprint? {
                 val shift=Change(Difference.MOVED,0,goal,seat)
                 if(shift.guideProblem(floor,items)==null) options.getOrPut(seat) { mutableListOf() }+=goal
             }
+        }
+    }
+    // A meeting room may have no labelled table. Require a complete pattern
+    // A B _ D (or A _ C D), even on a diagonal, before suggesting the gap.
+    if(items.none { it.area==Area.TABLE } && seats.size in 4..32) {
+        for((i,a) in seats.withIndex()) for(b in seats.drop(i+1)) {
+            if(!a.compatible(b)) continue
+            val spacing=a.center.distance(b.center)/3
+            if(spacing !in .55f..1.25f) continue
+            val dx=(b.x-a.x)/3
+            val dz=(b.z-a.z)/3
+            val slots=(1..2).map { j->Point(a.x+dx*j,a.z+dz*j) }
+            val gap=slots.singleOrNull { p->seats.none { p.distance(it.center)<.14f } } ?: continue
+            val other=slots.first { it!=gap }
+            val middle=seats.singleOrNull { other.distance(it.center)<.14f } ?: continue
+            if(!middle.compatible(a)) continue
+            val seat=seats.singleOrNull {
+                val x=it.x-gap.x
+                val z=it.z-gap.z
+                a.compatible(it) && abs(x*dx+z*dz)/spacing<.14f &&
+                    abs(x*dz-z*dx)/spacing in .35f.. .96f
+            } ?: continue
+            val goal=seat.copy(x=gap.x,z=gap.z)
+            if(Change(Difference.MOVED,0,goal,seat).guideProblem(floor,items)==null)
+                options.getOrPut(seat) { mutableListOf() }+=goal
         }
     }
     val next=items.toMutableList()

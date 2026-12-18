@@ -1,12 +1,12 @@
 # House Hero｜PICO Spatial 空间应用赛道评分与验收
 
-依据 [PICO Space Program 2026 评分详情、日程和 FAQ](https://spaceprogram-cn.picoxr.com/#criteria)，2026-12-17 核对。以下为规则转述。选择 Android Kotlin、Compose 和 PICO Spatial SDK。
+依据 [PICO Space Program 2026 评分详情、日程和 FAQ](https://spaceprogram-cn.picoxr.com/#criteria)，2026-12-18 再次核对。以下为规则转述。选择 Android Kotlin、Compose 和 PICO Spatial SDK。
 
-**12 月 19 日上午 9 点报名和提交同时截止**，此前可更新链接与说明，之后版本锁定。12 月 19–23 日初筛依赖提交材料，24 日上午 9 点公布入围名单，26 日决赛。提交须关联 [GitHub 仓库](https://github.com/1535573626-wq/HH)，私有库按官方流程向 PICO 提供 Deploy Key。
+**12 月 19 日上午 9 点报名和提交同时截止**，此前可更新链接与说明，之后版本锁定。12 月 19–23 日初筛依赖提交材料，24 日上午 9 点公布入围名单，26 日决赛。提交须关联 [GitHub 仓库](https://github.com/1535573626-wq/HH)，本项目已开放公开访问，原创代码和文档采用 [MIT 许可](../LICENSE)，[第三方组件另列](../NOTICE.md)。
 
 ## 官方评分与项目自评表
 
-官网按六项计分，未细分各检查点分值。最后两列供团队填写，未验证项留空。开源加分未公布具体数值，单独记录。
+官网按六项计分，未细分各检查点分值。最后两列供团队按版本填写，当前构建结果与真机证据见 [v2 验收记录](v2.md)。开源加分未公布具体数值，单独记录。
 
 | 维度 | 满分 | 官方考察点 | 自评 | 证据或缺口 |
 |---|---:|---|---:|---|
@@ -33,4 +33,4 @@
 
 [Spatial Mesh](https://github.com/Pico-Developer/PICO-Spatial-SDK-Sample-SpatialMesh) 展示环境网格增量更新和碰撞，可用于研究地面边界。环境网格不能证明 SDK 能持续追踪移动吸尘器。[Spatial UI](https://github.com/Pico-Developer/PICO-Spatial-SDK-Sample-SpatialUI) 展示 Compose 独立子窗，可用于地图和控制窗。
 
-完整日程与验收门槛见 [House Hero 交付计划](house-hero-plan.md)。真机验证按 12 月 18 日四小时预算安排，前半程优先验证工具位置、第一推与漏扫补齐，后半程验证多窗口、旋钮、回顾和失败恢复。
+完整日程与原定验收门槛见 [House Hero 交付计划](house-hero-plan.md)。下一次真机优先验证第一推、漏扫补齐、失跟和恢复，再验证多窗口、旋钮、整理复扫与双手试摆。

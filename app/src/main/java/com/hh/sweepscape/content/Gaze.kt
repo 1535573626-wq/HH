@@ -37,6 +37,7 @@ fun gazeHit(items:List<Surface>,floorY:Float,o:Vertex,r:Vertex):Int {
                 axis(o.z-item.z-z,r.z,depth) && near<best) { best=near; hit=i }
         }
         if(item.area==Area.SOFA) test(0f,(h+.38f)*.5f,0f,w,h+.38f,d)
+        else if(item.area in setOf(Area.BED,Area.CABINET,Area.PLANT)) test(0f,top/2,0f,w,top,d)
         else {
             test(0f,h-.04f,0f,w,.17f,d)
             for(a in listOf(-1,1)) for(b in listOf(-1,1)) test(a*w*.4f,h*.45f,b*d*.4f,.08f,h*.9f,.08f)

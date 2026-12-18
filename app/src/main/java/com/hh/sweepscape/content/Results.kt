@@ -87,11 +87,14 @@ fun Results(s:Session) {
         }
         Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
             Label("${s.round.score} 分    ·    活动 ${s.round.activeMs/1000} 秒    ≈ ${s.calorie} kcal",23,accent,true)
-            Label(if(s.usedGrip) "单手估算练习  ·  肩部与前臂为可能参与部位示意" else "约 %.1f m²    ·    肩部与前臂为可能参与部位示意".format(s.clearedArea),18,sub)
+            Label(if(s.usedGrip) (if(s.confirmedChore) "本人确认打扫" else "单手估算练习")+"  ·  肩部与前臂为可能参与部位示意" else "约 %.1f m²    ·    肩部与前臂为可能参与部位示意".format(s.clearedArea),18,sub)
             Label("按 ${h.weight} kg 和 3 MET 粗估，未测心率或肌电。",17,sub)
         }
     }
-    Chip("继续",true) { s.dialog=Dialog.ENCOURAGE }
+    Strip {
+        if(s.canConfirmChore) Chip("我已实际打扫，记入连续天数") { s.confirmChore() }
+        Chip("继续",true) { s.dialog=Dialog.ENCOURAGE }
+    }
 }
 
 @Composable
@@ -122,7 +125,7 @@ fun History(s:Session) {
             }
         }
     }
-    Label("手套会改变清洁光轨和计时器图标    ·    节日限定款在当天登录领取",17,sub)
+    Label("手套会改变清洁光轨与指节装饰    ·    节日限定款在当天登录领取",17,sub)
     Column(Modifier.height(148.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         if(h.records.isEmpty()) Label("完成第一次家务后，记录会出现在这里",18,sub)
         else h.records.forEach { Label(it,18) }

@@ -73,6 +73,7 @@ fun Radar(s:Session) {
         Field(s,Area.FLOOR,Modifier.fillMaxWidth().height(154.dp),true,true)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
             if(s.holding) Label(s.gripHint,14,accent,true)
+            else if(s.page==Page.PLAY && s.mask.gap!=null) Label("金环指示漏扫处",14,Color(0xFFFFDF8D),true)
             else if(s.page==Page.PLAY) {
                 Label(s.mask.surface.area.title,17)
                 Label("× ${s.round.combo}  连击",17,accent)
@@ -96,27 +97,55 @@ private fun Play(s:Session) {
     }
     Strip {
         Chip(if(s.paused) "继续" else "暂停",s.paused) { s.pause() }
-        if(s.simulatedDevice) Chip(if(s.preview) "停止演示" else "自动演示",true) {
+        if(s.simulatedDevice && !s.useTracker) Chip(if(s.preview) "停止演示" else "自动演示",true) {
             s.lift()
             if(s.paused) s.pause()
             s.preview=!s.preview
         }
-        if(s.tool!=null) Label("扫头宽 ${s.widthCm} cm",18,sub)
+        Chip(s.realm.title+"  ›") { s.nextTheme() }
+        if(s.useTracker) Label("收起后使用追踪器",18,sub)
+        else if(s.tool!=null) Label("扫头宽 ${s.widthCm} cm",18,sub)
         else if(!s.simulatedDevice && !s.tracked) Chip("开启徒手清扫",true) { s.request=HAND }
         else if(!s.simulatedDevice) Label("右手捏合清扫",18,sub)
     }
     Strip {
         Chip("收起") { s.compact=true }
-        if(s.tool==null && s.mask.surface.area==Area.FLOOR && !s.paused)
+        if(!s.useTracker && s.tool==null && s.mask.surface.area==Area.FLOOR && !s.paused)
             Chip("单手工具") { s.compact=true; s.grip(true) }
         if(s.round.remaining<s.round.total) Chip("结束清洁",true) { s.finishCleaning() }
     }
-    if(s.practice) Label("练习清扫不计热量、经验和连续天数",17,sub)
+    if(s.usedGrip) Label("单手工具按运动时间估算热量，默认计作练习",17,sub)
+    else if(s.practice) Label("徒手练习不计热量、经验和连续天数",17,sub)
     else Label("扫头轨迹约 %.1f m²".format(s.clearedArea),18,accent)
 }
 
 @Composable
 private fun Setup(s:Session) {
+    if(s.toolMenu) {
+        val app=androidx.compose.ui.platform.LocalContext.current
+        val hasModel=remember { app.assets.list("")?.contains(TOOL_MODEL)==true }
+        Label("实物工具  ·  地面",24,accent,true)
+        Strip {
+            Implement.entries.forEach { device->
+                Chip(device.title,s.implementIndex==device.ordinal) { s.chooseImplement(device) }
+            }
+        }
+        if(s.simulatedDevice || !hasModel) Label(if(s.simulatedDevice) "模拟器无实景相机，使用手选" else "此包不含识别模型，使用手选",17,sub)
+        else if(s.request.isEmpty()) {
+            Chip("识别扫把或吸尘器") { s.request=CAMERA }
+            Label("将工具居中。授权后仅本机分类，不保存图像。",16,sub)
+        } else Chip("取消识别") { s.back() }
+        Strip {
+            Chip("单手估算",!s.useTracker) { s.useTracker=false }
+            Chip("PICO 追踪器",s.useTracker) { s.useTracker=true }
+        }
+        Label(if(s.useTracker) "需物体追踪模式，追踪器固定于扫头中央" else "空手捏合校准，固定角度短距离直推",17,sub)
+        if(s.request.isEmpty()) Strip {
+            Chip("返回") { s.back() }
+            Chip("开始校准",true) { s.startWithTool() }
+        }
+        return
+    }
     if(s.configuring) {
         Label("扫头校准   ·   实验功能",25,accent,true)
         Label("仅用于右手柄和扫头相对位置固定的情况。",18)
@@ -137,6 +166,7 @@ private fun Setup(s:Session) {
     }
     Strip {
         Label(if(s.tool==null) "选择要清洁的地方" else "地面灰尘",25,Color.White,true)
+        if(s.tool==null) Chip("实物工具",true) { s.toolMenu=true; s.message="" }
         Chip(if(s.tool==null) "手柄校准" else "切回练习",s.tool!=null) {
             if(s.tool==null) s.configuring=true else { s.tool=null; s.message="" }
         }
@@ -173,7 +203,7 @@ private fun Design(s:Session) {
         if(!s.tracked) Chip("开启手势") { s.request=HAND }
         Chip("双手试摆",true) { s.compact=true }
     }
-    if(s.layout.isEmpty()) Label("未识别到可试摆的桌椅或沙发",20)
+    if(s.layout.isEmpty()) Label("未识别到可试摆的家具",20)
     else {
         Strip {
             val item=s.layout[s.selected]
@@ -187,6 +217,11 @@ private fun Design(s:Session) {
             Chip("向右") { s.nudge(.25f,0f) }
             Chip("向前") { s.nudge(0f,-.25f) }
             Chip("向后") { s.nudge(0f,.25f) }
+            Chip("转 90°") {
+                val item=s.layout[s.selected]
+                s.preview(s.selected,Point(item.x,item.z),true)
+                s.drop(true)
+            }
         }
         Label("看向家具，右捏提起，左捏转向，松右手放下",19,sub)
         Strip {
@@ -324,11 +359,12 @@ fun Dock(s:Session) {
                 },18,accent,true)
             } else if(s.page==Page.PLAY && (s.coverage>50 || s.coverage==0)) {
                 Label(if(s.coverage==0) "纯透视中，右旋少许以显示污渍" else "清洁已暂停，请左旋至 50% 以下",18,accent,true)
+            } else if(s.playing && s.useTracker) {
+                Label(s.trackerHint,18,accent,true)
             } else if(s.playing && s.holding) {
                 Strip {
                     Chip(s.toolNames[s.implementIndex]) {
-                        s.implementIndex=(s.implementIndex+1)%s.toolNames.size
-                        s.widthCm=listOf(30,36,26)[s.implementIndex]
+                        s.chooseImplement(Implement.entries[(s.implementIndex+1)%s.toolNames.size])
                         s.grip(true)
                     }
                     Chip("${s.gripHand}手握杆") { s.rightGrip=!s.rightGrip; s.grip(true) }
@@ -350,11 +386,14 @@ fun Dock(s:Session) {
             }
             Strip {
                 Chip(if(s.design) "布局" else if(s.page==Page.ORGANIZE) "返回对比" else "展开控制台") { s.grip(false); s.compact=false }
-                if(s.page==Page.PLAY && !s.simulatedDevice && s.tool==null && !s.tracked)
+                if(s.page==Page.PLAY && s.useTracker) {
+                    if(s.playing) Chip("贴地校准",true) { s.calibrateTracker() }
+                    Chip("转练习") { s.useTracker=false; s.lift(); s.assisted=true }
+                } else if(s.page==Page.PLAY && !s.simulatedDevice && s.tool==null && !s.tracked)
                     Chip(if(s.request==HAND) "等待授权" else "开启徒手清扫",true) { s.request=HAND }
-                if(s.playing && s.tracked && s.tool==null && s.mask.surface.area==Area.FLOOR)
+                if(!s.useTracker && s.playing && s.tracked && s.tool==null && s.mask.surface.area==Area.FLOOR)
                     Chip(if(s.holding) "徒手练习" else "单手工具",!s.holding) { s.grip(!s.holding) }
-                if(s.page==Page.PLAY && s.simulatedDevice) Chip(if(s.preview) "停止演示" else "自动演示") {
+                if(!s.useTracker && s.page==Page.PLAY && s.simulatedDevice) Chip(if(s.preview) "停止演示" else "自动演示") {
                     if(s.paused) s.pause()
                     s.lift()
                     s.preview=!s.preview
@@ -448,7 +487,7 @@ fun Deck(s:Session) {
 fun Demo(s:Session) {
     LaunchedEffect(s.preview,s.round) {
         if(!s.preview) return@LaunchedEffect
-        while(s.playing && s.preview && s.simulatedDevice) {
+        while(s.playing && s.preview && s.simulatedDevice && !s.useTracker) {
             val mask=s.mask
             val lanes=ceil(mask.surface.depth/.43f).toInt()
             val steps=ceil(mask.surface.width/.15f).toInt()

@@ -133,6 +133,9 @@ private suspend fun scan(session: Session): Room? {
                         SemanticLabelType.CHAIR -> Area.CHAIR
                         SemanticLabelType.TABLE -> Area.TABLE
                         SemanticLabelType.SOFA -> Area.SOFA
+                        SemanticLabelType.CABINET -> Area.CABINET
+                        SemanticLabelType.BED -> Area.BED
+                        SemanticLabelType.PLANT -> Area.PLANT
                         else -> null
                     }
                     if(piece!=null) {
@@ -241,6 +244,7 @@ fun Surface.ray(origin: Vector3, dir: Vector3): Point? {
 @Composable
 fun Tracking(session: Session) {
     val activity=LocalActivity.current
+    TrackedHead(session)
     LaunchedEffect(session.hero.id,session.page==Page.ROLES) {
         if(session.page!=Page.ROLES && session.hero.id>=0 &&
             activity?.checkSelfPermission(HAND)==PackageManager.PERMISSION_GRANTED) session.tracked=true
@@ -257,6 +261,16 @@ fun Tracking(session: Session) {
             }
             if(session.request!=permission) return@LaunchedEffect
             if(!granted()) session.message="请在系统设置中允许访问，再重试"
+            else if(permission==CAMERA) {
+                session.message="保持工具居中，正在本机识别…"
+                val device=withTimeoutOrNull(7500) { classifyImplement(activity) }
+                if(session.request!=CAMERA) return@LaunchedEffect
+                if(device==null) session.message="未能可靠辨认，请手选工具"
+                else {
+                    session.chooseImplement(device)
+                    session.message="识别为${device.title}，请核对后开始"
+                }
+            }
             else if(permission==EYE) session.eyeAllowed=true
             else if(permission==HAND) {
                 session.tracked=true
@@ -276,7 +290,7 @@ fun Tracking(session: Session) {
         } catch(e:CancellationException) { throw e }
         catch(e:Exception) {
             android.util.Log.w("SweepScape","Spatial request",e)
-            session.message="空间数据不可用  ·  已保留原房间"
+            session.message=if(permission==CAMERA) "本机分类暂不可用，请手选工具" else "空间数据不可用  ·  已保留原房间"
         } finally {
             if(session.request==permission) {
                 if(permission==SPACE && session.page==Page.SCAN) session.scanFailed=true
@@ -315,7 +329,7 @@ fun Tracking(session: Session) {
                 }
                 session.latest=sample
                 session.poseTime=now
-                if(pose!=null && grip.get() && session.playing && !session.preview && !session.holding) {
+                if(!session.useTracker && pose!=null && grip.get() && session.playing && !session.preview && !session.holding) {
                     val s=session.mask.surface
                     val p=pose.position
                     val tool=session.tool
@@ -373,7 +387,7 @@ fun Tracking(session: Session) {
                 val aim=data.rightAim
                 val now=SystemClock.elapsedRealtime()
                 session.handReady=aim?.isReady==true
-                if(session.playing && session.coverage in 1..50 && session.compact && session.tool==null && !session.preview) {
+                if(!session.useTracker && session.playing && session.coverage in 1..50 && session.compact && session.tool==null && !session.preview) {
                     val ray=aim?.takeIf { it.isReady }?.aimPose
                     val uv=ray?.let { session.mask.surface.ray(it.position,it.rotation.rotateVector(Vector3(0f,0f,-1f))) }
                     if(right==null || !right.isReady || uv==null || now-lastSample>200) {

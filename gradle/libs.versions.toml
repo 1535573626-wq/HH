@@ -12,6 +12,8 @@ appcompat = "1.6.1"
 [libraries]
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version = "1.10.1" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+spatial-ml-securemr = { group = "com.pico.spatial.ml", name = "securemr" }
+spatial-ml-readback = { group = "com.pico.spatial.ml", name = "readback" }
 spatial-bom = { group = "com.pico.spatial", name = "bom", version.ref = "spatialBom" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
