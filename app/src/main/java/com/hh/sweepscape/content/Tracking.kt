@@ -12,6 +12,8 @@ import com.pico.spatial.sense.mesh.MeshTrackingManager
 import com.pico.spatial.sense.base.SemanticLabelType
 import com.pico.spatial.tracking.controller.ControllerTrackingProvider
 import com.pico.spatial.tracking.hand.HandTrackingProvider
+import com.pico.spatial.tracking.hand.HandPose
+import com.pico.spatial.tracking.hand.HandJoint.Index
 import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.*
@@ -59,10 +61,39 @@ private suspend fun scan(session: Session): Room? {
     try {
         PlaneTrackingManager.start()
         if(meshEvents!=null) runCatching { MeshTrackingManager.start() }
-        for(t in 7 downTo 1) {
-            session.message="请环顾四周，保持原地  ·  正在识别平面  $t s"
-            delay(1000)
+        session.scanFloor=null
+        session.finishRequested=false
+        session.scanTicks=0
+        val samples=ArrayDeque<List<MeshAnchor>>()
+        for(t in 0 until session.scanDuration*4) {
+            if(session.finishRequested && t>=32 && session.scanFloor!=null) break
+            session.scanTicks=t
+            if(t%2==0) session.scanMeshes=synchronized(meshes) { meshes.values.toList() }
+            if(t%4==2) {
+                val updates=synchronized(planes) { planes.values.toList() }
+                val current=if(t%12==6 && session.scanFloor==null) {
+                    try { withTimeoutOrNull(320) { PlaneTrackingManager.loadAllAnchors().toList() }.orEmpty() }
+                    catch(e:CancellationException) { throw e }
+                    catch(e:Exception) { emptyList() }
+                } else emptyList()
+                val patches=(updates+current).distinctBy { it.anchorUUID }
+                    .filter { it.semantics==SemanticLabelType.FLOOR }.mapNotNull { it.surface() }
+                if(patches.isNotEmpty()) session.scanFloor=capturedFloor(patches)
+            }
+            if(t%10==8 && session.scanFloor!=null) {
+                samples.addLast(session.scanMeshes)
+                if(samples.size>5) samples.removeFirst()
+            }
+            session.message=when {
+                t<16 -> "先低头看脚边和远处的地面"
+                t<32 || session.scanFloor==null -> "沿墙脚缓慢环视，先补齐房间轮廓"
+                t<72 -> "轮廓已建立，接着看向桌椅的侧面与椅背"
+                else -> "扫过遮挡处、门窗和墙角，补齐缺口"
+            }
+            delay(250)
         }
+        session.message="正在合并地面与家具"
+        session.scanTicks=session.scanDuration*4
         val snapshot=withTimeoutOrNull(2000) { PlaneTrackingManager.loadAllAnchors().toList() }.orEmpty()
         val all=(snapshot+synchronized(planes) { planes.values.toList() }).distinctBy { it.anchorUUID }
         val measured=all.mapNotNull { it.surface() }
@@ -73,14 +104,56 @@ private suspend fun scan(session: Session): Room? {
                 else "未找到地面  ·  请检查权限及空间扫描，已保留原房间"
             return null
         }
-        val floor=surfaces.first { it.area==Area.FLOOR }
-        val anchors=synchronized(meshes) { meshes.values.toList() }
-        val extra=withContext(Dispatchers.Default) {
+        val floor=checkNotNull(capturedFloor(measured))
+        session.scanFloor=floor
+        val loaded=if(meshEvents!=null) try {
+            withTimeoutOrNull(1300) { MeshTrackingManager.loadAllAnchors().toList() }.orEmpty()
+        } catch(e:CancellationException) { throw e }
+        catch(e:Exception) { emptyList() } else emptyList()
+        val anchors=(loaded+synchronized(meshes) { meshes.values.toList() }).distinctBy { it.anchorUUID }
+        val fragments=mutableMapOf<Area,MutableList<Vertex>>()
+        val (extra,shell)=withContext(Dispatchers.Default) {
             val points=mutableMapOf<Area,MutableList<Vertex>>()
+            val faces=mutableListOf<Facet>()
+            val counts=mutableMapOf<SemanticLabelType,Int>()
             for(mesh in anchors) {
                 val rotation=mesh.transform.rotation.toQuat()
                 val vertices=mesh.vertices
-                for((i,semantic) in mesh.semantics.withIndex()) {
+                val semantics=mesh.semantics
+                val transformed=vertices.map { v->
+                    val pos=mesh.transform.position+rotation.rotateVector(v)
+                    Vertex(pos.x,pos.y,pos.z)
+                }
+                val indices=mesh.indices
+                for(i in 0..indices.size-3 step 3) {
+                    val a=indices[i]; val b=indices[i+1]; val c=indices[i+2]
+                    val label=semantics.getOrNull(a) ?: continue
+                    if(label!=semantics.getOrNull(b) || label!=semantics.getOrNull(c)) continue
+                    val piece=when(label) {
+                        SemanticLabelType.CHAIR -> Area.CHAIR
+                        SemanticLabelType.TABLE -> Area.TABLE
+                        SemanticLabelType.SOFA -> Area.SOFA
+                        else -> null
+                    }
+                    if(piece!=null) {
+                        if(a in transformed.indices && b in transformed.indices && c in transformed.indices) {
+                            val dst=fragments.getOrPut(piece) { ArrayList() }
+                            if(dst.size<60000) { dst.add(transformed[a]); dst.add(transformed[b]); dst.add(transformed[c]) }
+                        }
+                        continue
+                    }
+                    val part=when(label) {
+                        SemanticLabelType.FLOOR -> ShellPart.FLOOR
+                        SemanticLabelType.WALL -> ShellPart.WALL
+                        SemanticLabelType.CEILING -> ShellPart.CEILING
+                        SemanticLabelType.COLUMN,SemanticLabelType.BEAM -> ShellPart.FRAME
+                        else -> continue
+                    }
+                    if(a in transformed.indices && b in transformed.indices && c in transformed.indices && faces.size<32000)
+                        faces.add(Facet(transformed[a],transformed[b],transformed[c],part))
+                }
+                for((i,semantic) in semantics.withIndex()) {
+                    counts[semantic]=(counts[semantic] ?: 0)+1
                     val area=when(semantic) {
                         SemanticLabelType.SOFA -> Area.SOFA
                         SemanticLabelType.TABLE -> Area.TABLE
@@ -90,25 +163,53 @@ private suspend fun scan(session: Session): Room? {
                         SemanticLabelType.PLANT -> Area.PLANT
                         else -> continue
                     }
-                    val v=vertices.getOrNull(i) ?: continue
-                    val pos=mesh.transform.position+rotation.rotateVector(v)
-                    points.getOrPut(area) { mutableListOf() }.add(Vertex(pos.x,pos.y,pos.z))
+                    val v=transformed.getOrNull(i) ?: continue
+                    points.getOrPut(area) { mutableListOf() }.add(v)
                 }
             }
-            points.flatMap { (area,vertices)-> clustersFromMesh(area,vertices,floor) }
+            // Supplement sparse chair backs with repeated observations, never
+            // with a single fleeting label or a sample from another scan.
+            val votes=mutableMapOf<Triple<Int,Int,Int>,Pair<Int,Vertex>>()
+            for(frame in samples) {
+                val seen=mutableSetOf<Triple<Int,Int,Int>>()
+                for(mesh in frame) {
+                    val rotation=mesh.transform.rotation.toQuat()
+                    val vertices=mesh.vertices
+                    for((i,label) in mesh.semantics.withIndex()) {
+                        if(label!=SemanticLabelType.CHAIR) continue
+                        val v=mesh.transform.position+rotation.rotateVector(vertices.getOrNull(i) ?: continue)
+                        val key=Triple((v.x*20).roundToInt(),(v.y*20).roundToInt(),(v.z*20).roundToInt())
+                        if(seen.add(key)) votes[key]=((votes[key]?.first ?: 0)+1) to Vertex(v.x,v.y,v.z)
+                    }
+                }
+            }
+            val seats=points.getOrPut(Area.CHAIR) { mutableListOf() }
+            val present=seats.mapTo(mutableSetOf()) { Triple((it.x*20).roundToInt(),(it.y*20).roundToInt(),(it.z*20).roundToInt()) }
+            for((cell,counted) in votes) if(counted.first>=2 && cell !in present) seats.add(counted.second)
+            android.util.Log.i("SweepScape","Scan labels: $counts, vertices=${anchors.sumOf { it.vertices.size }}")
+            points.flatMap { (area,vertices)-> clustersFromMesh(area,vertices,floor) } to RoomShell.build(faces)
         }
         android.util.Log.i("SweepScape","Scan: ${anchors.size} meshes, ${extra.size} mesh objects, ${surfaces.size} planes")
+        val candidates=extra.filter { it.area==Area.CHAIR }+
+            measured.filter { it.area.movable && (it.area!=Area.CHAIR || max(it.width,it.depth)<1.25f) }
+                .sortedByDescending { it.width*it.depth }+extra.filterNot { it.area==Area.CHAIR }
+        val mapFloor=checkNotNull(capturedFloor(measured,candidates))
         val objects=mutableListOf<Surface>()
-        for(item in measured.filter { it.area.movable }.sortedByDescending { it.width*it.depth } + extra) {
+        for(item in candidates) {
             val point=Point(item.x,item.z)
             // Furniture often hides the floor directly underneath its centre.
-            if(!floor.contains(point)) continue
+            if(!mapFloor.contains(point)) continue
             if(objects.none { it.area==item.area && (it.contains(point,.06f) || item.contains(Point(it.x,it.z),.06f)) })
                 objects+=item
         }
         val primary=objects.groupBy { it.area }.map { (_,items)->items.maxBy { it.width*it.depth } }
-        return Room((surfaces.filterNot { it.area.movable }+primary).sortedBy { it.area.ordinal },false,objects)
+        android.util.Log.i("SweepScape","Scan planes: ${measured.groupingBy { it.area }.eachCount()}, furniture=${objects.groupingBy { it.area }.eachCount()}")
+        android.util.Log.i("SweepScape","Room shell: ${shell?.faces?.size ?: 0} triangles")
+        val detail=withContext(Dispatchers.Default) { capturedDetails(objects,fragments,floor.y) }
+        return Room((surfaces.filterNot { it.area.movable || it.area==Area.FLOOR }+mapFloor+primary).sortedBy { it.area.ordinal },false,objects,shell,floor,detail)
     } finally {
+        session.scanFloor=null
+        session.scanMeshes=emptyList()
         meshEvents?.cancel()
         if(meshEvents!=null) runCatching { MeshTrackingManager.stop() }
         subscription.cancel()
@@ -116,7 +217,18 @@ private suspend fun scan(session: Session): Room? {
     }
 }
 
-private fun Surface.ray(origin: Vector3, dir: Vector3): Point? {
+private fun HandPose.gripPose():Palm? {
+    if(handJoints.size<26) return null
+    val palm=this[Index.PALM].position
+    fun distance(index:Index):Float {
+        val v=this[index].position-palm
+        return sqrt(v.x*v.x+v.y*v.y+v.z*v.z)
+    }
+    val limit=(distance(Index.WRIST)*1.65f).coerceIn(.068f,.1f)
+    return Palm(palm.x,palm.y,palm.z,distance(Index.MIDDLE_TIP)<limit || distance(Index.RING_TIP)<limit)
+}
+
+fun Surface.ray(origin: Vector3, dir: Vector3): Point? {
     val normal=if(area.upright) Vector3(sin(yaw),0f,cos(yaw)) else Vector3(0f,1f,0f)
     val dot=dir.x*normal.x+dir.y*normal.y+dir.z*normal.z
     if(abs(dot)<.08f) return null
@@ -129,6 +241,10 @@ private fun Surface.ray(origin: Vector3, dir: Vector3): Point? {
 @Composable
 fun Tracking(session: Session) {
     val activity=LocalActivity.current
+    LaunchedEffect(session.hero.id,session.page==Page.ROLES) {
+        if(session.page!=Page.ROLES && session.hero.id>=0 &&
+            activity?.checkSelfPermission(HAND)==PackageManager.PERMISSION_GRANTED) session.tracked=true
+    }
     val permission=session.request
     LaunchedEffect(permission) {
         if(permission.isEmpty()) return@LaunchedEffect
@@ -141,9 +257,10 @@ fun Tracking(session: Session) {
             }
             if(session.request!=permission) return@LaunchedEffect
             if(!granted()) session.message="请在系统设置中允许访问，再重试"
+            else if(permission==EYE) session.eyeAllowed=true
             else if(permission==HAND) {
                 session.tracked=true
-                session.message="左手捏合向右拉动换景  ·  右手捏合试摆"
+                session.message="左手捏合右拉换景  ·  右手捏合清扫或试摆"
             } else {
                 session.preview=false
                 session.lift()
@@ -172,18 +289,15 @@ fun Tracking(session: Session) {
         val provider=ControllerTrackingProvider()
         val grip=AtomicBoolean()
         val back=AtomicBoolean()
-        val stick=java.util.concurrent.atomic.AtomicInteger()
         val listener=ControllerTrackingProvider.ControllerActionListener {
             grip.set(it.right.gripPressed)
             back.set(it.right.bButtonPressed)
-            stick.set((it.right.thumbstickValue.x*100).toInt())
         }
         try {
             provider.addControllerActionListener(listener)
             provider.start()
             var down=false
             var last=0L
-            var adjusted=0L
             var backWasDown=false
             provider.dataFlow.collect { frame ->
                 val pose=frame.right
@@ -201,12 +315,7 @@ fun Tracking(session: Session) {
                 }
                 session.latest=sample
                 session.poseTime=now
-                val axis=stick.get()
-                if(session.canPreview && session.dialog==null && abs(axis)>60 && now-adjusted>100) {
-                    session.turn(session.coverage+if(axis>0) 5 else -5)
-                    adjusted=now
-                }
-                if(pose!=null && grip.get() && session.playing && !session.preview) {
+                if(pose!=null && grip.get() && session.playing && !session.preview && !session.holding) {
                     val s=session.mask.surface
                     val p=pose.position
                     val tool=session.tool
@@ -221,35 +330,126 @@ fun Tracking(session: Session) {
             provider.stop()
         }
     }
+    if(session.pick!=null) LaunchedEffect(session) {
+        while(session.pick!=null) {
+            delay(90)
+            if(SystemClock.elapsedRealtime()-session.heldFrameTime>190) session.drop(false)
+        }
+    }
     if(session.tracked) LaunchedEffect(session) {
         val hands=HandTrackingProvider()
         try {
             hands.start()
             var start: Float?=null
             var switched=false
-            var held=false
+            var pickupReady=false
+            var from=Vector3.ZERO
+            var reach=1f
+            var turnReady=false
+            var lastValid=0L
+            var brushing=false
+            var armed=false
+            var lastSample=0L
             hands.dataFlow.collect { data ->
+                session.hands.sample(data.left,data.right)
                 val left=data.leftPinch
+                if(session.holding) {
+                    if(session.coverage !in 1..50) { session.lift(); return@collect }
+                    brushing=false
+                    armed=false
+                    val palm=if(session.rightGrip) data.right else data.left
+                    val free=if(session.rightGrip) left else data.rightPinch
+                    session.gripFrame(palm?.gripPose(),free?.takeIf { it.isReady }?.pinchValue,
+                        SystemClock.elapsedRealtime())
+                    return@collect
+                }
                 if(left==null || !left.isReady || left.pinchValue<.55f) { start=null; switched=false }
-                else if(left.pinchValue>.82f && !switched) {
+                else if(left.pinchValue>.82f && !switched && !session.design) {
                     val x=left.pinchPose.position.x
                     if(start==null) start=x
                     if(x-start!!>.12f) { session.nextTheme(); switched=true }
                 }
                 val right=data.rightPinch
                 val aim=data.rightAim
-                if(!session.design || right==null || !right.isReady || right.pinchValue<.55f) held=false
-                else if(aim!=null && aim.isReady && right.pinchValue>.8f) {
-                    val ray=aim.aimPose
-                    val f=session.room.floor
-                    val p=f.ray(ray.position,ray.rotation.rotateVector(Vector3(0f,0f,-1f))) ?: return@collect
-                    if(!held) {
-                        val index=session.layout.indexOfFirst { it.contains(f.world(p.x,p.z),.12f) }
-                        if(index>=0) { session.selected=index; held=true }
+                val now=SystemClock.elapsedRealtime()
+                session.handReady=aim?.isReady==true
+                if(session.playing && session.coverage in 1..50 && session.compact && session.tool==null && !session.preview) {
+                    val ray=aim?.takeIf { it.isReady }?.aimPose
+                    val uv=ray?.let { session.mask.surface.ray(it.position,it.rotation.rotateVector(Vector3(0f,0f,-1f))) }
+                    if(right==null || !right.isReady || uv==null || now-lastSample>200) {
+                        if(brushing) session.lift()
+                        armed=false
+                        brushing=false
                     }
-                    if(held) session.move(p.x,p.z)
+                    lastSample=now
+                    session.handAim=uv
+                    if(right!=null && right.isReady && uv!=null) {
+                        if(right.pinchValue<.5f) {
+                            if(brushing) session.lift()
+                            brushing=false
+                            armed=true
+                        } else if(armed && (brushing || right.pinchValue>.82f)) {
+                            if(!brushing) session.lift()
+                            brushing=true
+                            session.sweep(uv)
+                        }
+                    }
+                } else {
+                    if(brushing) session.lift()
+                    brushing=false
+                    armed=false
+                    session.handAim=null
                 }
+                if(!session.design || !session.compact ||
+                    session.request.isNotEmpty() || session.dialog!=null) {
+                    pickupReady=false
+                    session.drop(false)
+                    return@collect
+                }
+                if(now-lastValid>160) {
+                    session.drop(false)
+                    pickupReady=false
+                }
+                if(right==null || !right.isReady) return@collect
+                session.heldFrameTime=now
+                lastValid=now
+                if(right.pinchValue<.48f) {
+                    session.drop(true)
+                    pickupReady=true
+                    return@collect
+                }
+                val hand=right.pinchPose.position
+                if(session.pick==null) {
+                    if(!pickupReady || right.pinchValue<.8f) return@collect
+                    pickupReady=false
+                    // Lock the highlighted object on this pinch edge. Looking elsewhere cannot retarget it.
+                    val index=session.gaze
+                    val item=session.layout.getOrNull(index) ?: return@collect
+                    from=hand
+                    reach=(session.user.distance(Point(item.x,item.z))*1.6f).coerceIn(1.8f,6f)
+                    turnReady=false
+                    session.preview(index,Point(item.x,item.z))
+                }
+                val held=session.pick ?: return@collect
+                if(left!=null && left.isReady && left.pinchValue<.45f) turnReady=true
+                val turn=turnReady && left!=null && left.isReady && left.pinchValue>.82f
+                if(turn) turnReady=false
+                val item=session.layout[held.index]
+                val delta=hand-from
+                val p=Point(item.x+delta.x*reach,item.z+delta.z*reach)
+                if(p.distance(Point(held.x,held.z))>.012f || turn) session.preview(held.index,p,turn)
             }
-        } finally { hands.stop() }
+        } catch(e:CancellationException) { throw e }
+        catch(e:Exception) {
+            android.util.Log.w("SweepScape","Hand tracking unavailable",e)
+            session.tracked=false
+            session.message="手势追踪不可用，可以展开地图拖动清扫"
+        } finally {
+            session.hands.sample(null,null)
+            session.handReady=false
+            session.drop(false)
+            session.lift()
+            runCatching { hands.stop() }
+        }
     }
 }

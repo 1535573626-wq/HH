@@ -21,7 +21,7 @@ data class Footprint(val area:Area,val x:Float,val z:Float,val w:Float,val d:Flo
 data class Blueprint(val width:Float,val depth:Float,val items:List<Footprint>,val markers:List<Footprint>) {
     companion object {
         fun capture(room:Room):Blueprint {
-            val f=room.floor
+            val f=room.origin
             fun relative(s:Surface)=Footprint(s.area,s.x-f.x,s.z-f.z,s.width,s.depth,s.y-f.y)
             return Blueprint(f.width,f.depth,room.furniture.map(::relative),
                 room.surfaces.filter { it.area==Area.DOOR || it.area==Area.WINDOW }.map(::relative))
@@ -74,7 +74,24 @@ fun compareRoom(ideal:Blueprint,current:Blueprint):Comparison {
         val j=candidates(i).firstOrNull() ?: continue
         if(distance(i,j)<=.24f) { stable+=i; open-=j }
     }
-    val unresolved=ideal.items.indices.filterNot { it in stable }
+    val unresolved=ideal.items.indices.filterNot { it in stable }.toMutableSet()
+    // Within a complete row, require a clear nearest neighbour in BOTH directions.
+    // Missing chairs or a tie must not cause an instruction to move a real object.
+    val seats=unresolved.filter { ideal.items[it].area==Area.CHAIR }
+    if(seats.size>1 && seats.size==open.count { current.items[it].area==Area.CHAIR }) {
+        val pairs=seats.mapNotNull { i->
+            val j=candidates(i).firstOrNull() ?: return@mapNotNull null
+            val dist=distance(i,j)
+            if(dist>.75f || candidates(i).drop(1).any { distance(i,it)<dist+.27f } ||
+                seats.any { it!=i && ideal.items[it].compatible(current.items[j]) && distance(it,j)<dist+.27f })
+                null else i to j
+        }
+        if(pairs.size==seats.size) for((i,j) in pairs) {
+            changes+=Change(Difference.MOVED,i,ideal.items[i],current.items[j])
+            unresolved-=i
+            open-=j
+        }
+    }
     for(i in unresolved) {
         val old=ideal.items[i]
         val matches=candidates(i)
@@ -129,6 +146,8 @@ class RoomComparison(private val store:IdealStore) {
         private set
     var current by mutableStateOf<Blueprint?>(null)
         private set
+    var inferred by mutableStateOf(false)
+        private set
     var example by mutableStateOf(false)
         private set
     var comparison by mutableStateOf<Comparison?>(null)
@@ -154,6 +173,7 @@ class RoomComparison(private val store:IdealStore) {
         ideal=store.load(id)
         current=null
         example=false
+        inferred=false
         resetProgress()
     }
     private fun resetProgress() {
@@ -174,6 +194,14 @@ class RoomComparison(private val store:IdealStore) {
         ideal=base.copy(items=listOf(chair)+base.items)
         receive(base.copy(items=listOf(chair.copy(x=.62f,z=1.16f))+base.items))
         confirm()
+    }
+    fun inspect(room:Room) {
+        val plan=Blueprint.capture(room)
+        val proposed=if(ideal==null && !room.demo) plan.suggestTidy(room.origin) else null
+        if(proposed!=null) { ideal=proposed; inferred=true }
+        receive(plan)
+        // Both plans share this exact scan. Re-scans must be aligned again.
+        if(proposed!=null) confirm()
     }
     fun receive(plan:Blueprint) {
         current=plan
@@ -228,6 +256,7 @@ class RoomComparison(private val store:IdealStore) {
         if(example || id<0 || plan.items.isEmpty()) return
         store.save(id,plan)
         ideal=plan
+        inferred=false
         resetProgress()
         rotation=0
         confirm()

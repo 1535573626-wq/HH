@@ -3,6 +3,10 @@ package com.hh.sweepscape.content
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
@@ -15,8 +19,9 @@ import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.*
 
-private val mint=Color(0xFF69FFDA)
+val mint=Color(0xFF69FFDA)
 private fun DrawScope.stains(m:Mask, map:Boolean, models:Set<Int>) {
+    if(!map && m.dirt==Dirt.LEAVES) { foliage(m,models); return }
     val w=size.width/m.cols
     val h=size.height/m.rows
     val pigment=when(m.dirt) {
@@ -59,11 +64,12 @@ private fun DrawScope.stains(m:Mask, map:Boolean, models:Set<Int>) {
             Dirt.LEAVES, Dirt.RIBBON -> {
                 val color=if(m.dirt==Dirt.LEAVES) lerp(pigment,Color(0xFFA14515),i%13/13f)
                     else Color.hsv((i*37%360).toFloat(),.72f,1f)
+                if(map && m.dirt==Dirt.LEAVES) {
+                    drawCircle(color,w*1.6f,Offset(x,y))
+                    continue
+                }
                 rotate((i*79%180).toFloat(),Offset(x,y)) {
-                    if(m.dirt==Dirt.LEAVES) {
-                        drawOval(color,Offset(x-w*1.85f,y-h*.8f),Size(w*3.7f,h*1.6f))
-                        drawLine(Color(0xFFFFDF89),Offset(x-w*1.9f,y),Offset(x+w,y),.22f*h)
-                    } else drawRect(color,Offset(x-w*1.3f,y-h*.43f),Size(2.6f*w,.86f*h))
+                    drawRect(color,Offset(x-w*1.3f,y-h*.43f),Size(2.6f*w,.86f*h))
                 }
             }
             else -> {
@@ -77,6 +83,16 @@ private fun DrawScope.stains(m:Mask, map:Boolean, models:Set<Int>) {
 
 @Composable
 fun Field(s:Session,area:Area,modifier:Modifier, map:Boolean=false,hud:Boolean=false) {
+    if(map) {
+        val zone=s.room.surfaces.firstOrNull { it.area==area } ?: s.room.floor
+        Box(modifier,contentAlignment=Alignment.Center) {
+            SurfaceField(s,area,Modifier.aspectRatio(zone.width/zone.depth).clipToBounds(),true,hud)
+        }
+    } else SurfaceField(s,area,modifier,false,false)
+}
+
+@Composable
+private fun SurfaceField(s:Session,area:Area,modifier:Modifier,map:Boolean,hud:Boolean) {
     val edit=map && !hud
     val input=if(!edit) modifier else modifier.pointerInput(s.round,s.page,s.active) {
         awaitEachGesture {
@@ -108,7 +124,7 @@ fun Field(s:Session,area:Area,modifier:Modifier, map:Boolean=false,hud:Boolean=f
                 c.consume()
             }
             if(s.page==Page.ORGANIZE) {
-                s.selection?.let { s.arrangement.mark(it,s.room.floor) }
+                s.selection?.let { s.arrangement.mark(it,s.room.origin) }
                 s.selection=null
             }
             if(s.page==Page.SETUP) {
@@ -128,6 +144,17 @@ fun Field(s:Session,area:Area,modifier:Modifier, map:Boolean=false,hud:Boolean=f
             }
         }
     }
+    val perimeter=remember(s.room,map) { if(map && area==Area.FLOOR) s.room.floor.perimeter() else emptyList() }
+    val walls=remember(s.room,map) {
+        if(!map) emptyList() else s.room.shell?.faces.orEmpty().asSequence()
+            .filter { it.part==ShellPart.WALL }.mapNotNull { face ->
+                val a=Point(face.a.x,face.a.z)
+                val b=Point(face.b.x,face.b.z)
+                val c=Point(face.c.x,face.c.z)
+                listOf(a to b,b to c,c to a).maxBy { it.first.distance(it.second) }
+                    .takeIf { it.first.distance(it.second)>.06f }
+            }.take(1800).toList()
+    }
     Canvas(input) {
         s.revision
         val f=s.room.floor
@@ -139,7 +166,7 @@ fun Field(s:Session,area:Area,modifier:Modifier, map:Boolean=false,hud:Boolean=f
                 drawLine(c,Offset(i*size.width/16,0f),Offset(i*size.width/16,size.height))
                 drawLine(c,Offset(0f,i*size.height/16),Offset(size.width,i*size.height/16))
             }
-            drawRect(Color(0xFF588690),style=Stroke(3f))
+            if(area!=Area.FLOOR) drawRect(Color(0xFF588690),style=Stroke(3f))
             if(area==Area.FLOOR && f.triangles.isNotEmpty()) {
                 val path=Path()
                 f.triangles.forEachIndexed { i,v ->
@@ -161,17 +188,25 @@ fun Field(s:Session,area:Area,modifier:Modifier, map:Boolean=false,hud:Boolean=f
                     drawRect(Color(0xFFF9978A),origin,bounds,style=Stroke(2f))
                 }
             }
+            fun xy(p:Point):Offset {
+                val uv=f.uv(p.x,f.y,p.z)
+                return Offset(uv.x*size.width,uv.z*size.height)
+            }
+            for((a,b) in perimeter) drawLine(accent,xy(a),xy(b),size.minDimension*.013f,StrokeCap.Round)
+            for((a,b) in walls) drawLine(Color(0xFFA5D9ED),xy(a),xy(b),size.minDimension*.011f)
+            for(t in s.room.surfaces) if(t.area==Area.DOOR || t.area==Area.WINDOW)
+                drawLine(if(t.area==Area.DOOR) mint else Color(0xFF75ADFF),xy(t.world(0f,0f)),xy(t.world(1f,0f)),size.minDimension*.023f)
             val objects=when {
                 s.design -> s.layout
-                s.page==Page.ORGANIZE -> s.arrangement.current?.items.orEmpty().map { it.surface(f) }
+                s.page==Page.ORGANIZE -> s.arrangement.current?.items.orEmpty().map { it.surface(s.room.origin) }
                 else -> s.room.furniture
             }
-            objects.forEachIndexed { index,item ->
+            if(!hud || s.page==Page.ORGANIZE) objects.forEachIndexed { index,item ->
                 val pos=f.uv(item.x,item.y,item.z)
                 val w=item.width/f.width*size.width
                 val h=item.depth/f.depth*size.height
                 val o=Offset(pos.x*size.width-w/2,pos.z*size.height-h/2)
-                val c=if(s.design && index==s.selected) mint else Color(0xFF7A96AE)
+                val c=if(s.design && index==(s.pick?.index ?: if(s.compact) s.gaze else s.selected)) mint else if(item.area==Area.CHAIR) Color(0xFFB7A2F9) else Color(0xFF7A96AE)
                 drawRoundRect(c,o,Size(w,h),CornerRadius(5f))
                 if(item.area==Area.SOFA) for(i in 1..2)
                     drawLine(Color(0xFF294459),o+Offset(i*w/3,0f),o+Offset(i*w/3,h),2f)
@@ -185,6 +220,14 @@ fun Field(s:Session,area:Area,modifier:Modifier, map:Boolean=false,hud:Boolean=f
                     loc-Offset(radius,radius),Size(2*radius,2*radius))
                 drawCircle(mint.copy(.18f),size.minDimension*.072f,loc)
                 drawCircle(mint,size.minDimension*.026f,loc)
+            }
+        }
+        if(s.page==Page.PLAY && s.mask.surface.area==area && s.cursor==null && !map) s.handAim?.let { p->
+            val dot=Offset(p.x*size.width,p.z*size.height)
+            drawCircle(Color(0x880D1C37),9f,dot)
+            drawCircle(Color.White,6f,dot)
+            if(s.holding) scale(1f,size.height*s.mask.surface.width/(size.width*s.mask.surface.depth),dot) {
+                drawCircle(Color(0xFFFFCF71),size.width*s.radius/s.mask.surface.width,dot,style=Stroke(3f))
             }
         }
         if(s.page==Page.PLAY && s.mask.surface.area==area) s.cursor?.let { p ->

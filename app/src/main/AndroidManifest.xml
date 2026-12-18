@@ -3,6 +3,7 @@
 
     <uses-permission android:name="com.picovr.permission.SPATIAL_DATA" />
     <uses-permission android:name="com.picovr.permission.HAND_TRACKING" />
+    <uses-permission android:name="com.picovr.permission.EYE_TRACKING" />
     <application
         android:name=".platform.SpatialApplication"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -40,17 +41,17 @@
              -->
             <meta-data
                 android:name="pico.spatial.stage.style"
-                android:value="1" />
+                android:value="2" />
 
             <!-- The immersion of a Progressive Stage at launch, only works when stage style is Progressive, range [0, 100], default value is 50 -->
             <meta-data
                 android:name="pico.spatial.stage.immersion"
-                android:value="100" />
+                android:value="20" />
 
             <!-- The minimum immersion of a Progressive Stage that the user can adjust to, only works when stage style is Progressive, range [0, 100], default value is 0 -->
             <meta-data
                 android:name="pico.spatial.stage.immersion_min"
-                android:value="100" />
+                android:value="0" />
 
             <!-- The maximum immersion of a Progressive Stage that the user can adjust to, only works when stage style is Progressive, range [0, 100], default value is 100 -->
             <meta-data

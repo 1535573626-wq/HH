@@ -1,0 +1,215 @@
+package com.hh.sweepscape.content
+
+import androidx.compose.runtime.*
+import com.pico.spatial.core.ecs.*
+import com.pico.spatial.core.ecs.resource.*
+import com.pico.spatial.core.math.*
+import kotlinx.coroutines.*
+import kotlin.math.*
+import kotlin.random.Random
+
+// Batches of world-space triangles. No panorama, camera images or texture maps.
+// One mesh per finish rather than one entity per window, tree or plank.
+class Architecture {
+    val parts=linkedMapOf<Int,MutableList<Vertex>>()
+    private fun tri(c:Int,a:Vertex,b:Vertex,d:Vertex) {
+        parts.getOrPut(c) { ArrayList() }.apply { add(a);add(b);add(d) }
+    }
+    private fun quad(c:Int,a:Vertex,b:Vertex,d:Vertex,e:Vertex) {
+        tri(c,a,b,d); tri(c,d,e,a)
+    }
+    private fun Int.tone(k:Float):Int {
+        fun channel(s:Int)=(((this shr s) and 255)*k).toInt().coerceIn(0,255) shl s
+        return channel(16) or channel(8) or channel(0)
+    }
+    fun box(c:Int,x:Float,y:Float,z:Float,w:Float,h:Float,d:Float,yaw:Float=0f) {
+        val ca=cos(yaw); val sa=sin(yaw)
+        fun v(i:Int,j:Int,k:Int)=Vertex(x+(w*i*ca+d*k*sa)/2,y+j*h/2,z+(d*k*ca-w*i*sa)/2)
+        val side=c.tone(.70f)
+        for(i in listOf(-1,1)) {
+            quad(if(i==1) c else side,v(-1,i,-1),v(-1,i,1),v(1,i,1),v(1,i,-1))
+            quad(side,v(i,-1,-1),v(i,1,-1),v(i,1,1),v(i,-1,1))
+            quad(c,v(-1,-1,i),v(-1,1,i),v(1,1,i),v(1,-1,i))
+        }
+    }
+    fun globe(c:Int,x:Float,y:Float,z:Float,rx:Float,ry:Float,rz:Float,n:Int=12) {
+        fun point(i:Int,j:Int):Vertex {
+            val a=(i*2*PI/n).toFloat()
+            val b=((j*2.0/n-.5)*PI).toFloat()
+            return Vertex(x+rx*cos(b)*sin(a),y+ry*sin(b),z+rz*cos(b)*cos(a))
+        }
+        for(j in 0 until n/2) for(i in 0 until n) {
+            val shade=when {
+                j<n/6 -> .53f
+                j<n/3 -> .76f
+                else -> 1f
+            }
+            quad(c.tone(shade),point(i,j),point(i,j+1),point(i+1,j+1),point(i+1,j))
+        }
+    }
+    fun ring(c:Int,x:Float,y:Float,z:Float,r:Float,width:Float,tilt:Float=0f) {
+        fun v(i:Int,t:Float):Vertex {
+            val a=i*PI.toFloat()/32
+            return Vertex(x+t*sin(a),y+sin(tilt)*t*cos(a),z+cos(tilt)*t*cos(a))
+        }
+        for(i in 0 until 64) quad(c,v(i,r),v(i+1,r),v(i+1,r+width),v(i,r+width))
+    }
+}
+
+fun architecture(theme:Realm,f:Surface):Architecture=Architecture().apply {
+    val random=Random(71)
+    val station=theme==Realm.ASTRAL
+    val neon=theme==Realm.NEON
+    val villa=theme==Realm.VILLA
+    val garden=theme==Realm.GROVE
+    val tech=neon || station
+    val frame=when(theme) { Realm.ASTRAL->0x496581; Realm.NEON->0x292240; Realm.VILLA->0xBD8359; Realm.GROVE->0x986D3F }
+    val light=when(theme) { Realm.ASTRAL->0x9BF9FF; Realm.NEON->0xFF287B; Realm.VILLA->0xFFF4CC; Realm.GROVE->0xFFD151 }
+    val sky=when(theme) { Realm.ASTRAL->0x050C26; Realm.NEON->0x241445; Realm.VILLA->0x87D6EF; Realm.GROVE->0xBBEBDF }
+    val w=max(2.35f,f.width*.5f+.16f)
+    val d=max(2.35f,f.depth*.5f+.16f)
+    val r=hypot(w,d)
+    // The local origin is the centre of the measured floor.
+    box(sky,0f,0f,0f,r*9,r*9,r*9)
+    box(if(villa) 0x208EAE else if(garden) 0x63996C else 0x111634,0f,-.67f,0f,r*8,1f,r*8)
+    val count=(d*6).toInt().coerceIn(12,62)
+    for(i in 0 until count) {
+        val color=when {
+            neon -> if(i%2==0) 0x1C193B else 0x211D3C
+            station -> if(i%2==0) 0x526882 else 0x60758A
+            villa -> if(i%3==0) 0xC7986C else 0xD9B088
+            else -> if(i%2==0) 0x878557 else 0x879662
+        }
+        box(color,0f,-.052f,((i+.5f)/count*2-1)*d,w*2,.08f,2*d/count-.008f)
+    }
+    for(i in -1..1 step 2) {
+        for(j in -1..1 step 2) box(frame,w*i,1.52f,d*j,.14f,3.12f,.14f)
+        for(y in listOf(.04f,2.84f,3.03f)) {
+            box(frame,w*i,y,0f,.15f,.105f,d*2)
+            box(frame,0f,y,d*i,w*2,.105f,.15f)
+            box(light,(w-.085f)*i,y,0f,.015f,.021f,d*2)
+            box(light,0f,y,(d-.085f)*i,w*2,.021f,.015f)
+        }
+        for(j in -2..2) {
+            box(frame,j*w/3,1.46f,d*i,.055f,2.93f,.12f)
+            box(frame,w*i,1.46f,j*d/3,.12f,2.93f,.055f)
+            if(tech) {
+                box(0x39E9FF,j*w/3,1.8f,(d-.07f)*i,.015f,1.23f,.012f)
+                box(0x39E9FF,(w-.07f)*i,1.8f,j*d/3,.012f,1.23f,.015f)
+            }
+        }
+        if(villa || garden) {
+            for(j in -6..6) box(frame,i*w*.93f,2.2f,j*.075f,.10f,1.52f,.036f)
+            box(frame,i*w*.84f,2.7f,0f,.03f,.58f,.03f)
+            globe(light,i*w*.84f,2.4f,0f,.19f,.12f,.19f)
+        }
+    }
+    if(!garden) {
+        box(if(villa) 0xF9E1BA else frame,0f,3.13f,0f,2*w,.11f,2*d)
+        for(i in -2..2) box(light,w*i/3,3.053f,0f,.048f,.022f,1.76f*d)
+        ring(light,0f,2.98f,0f,1.05f,.065f)
+        ring(light,0f,2.99f,0f,1.29f,.016f)
+    }
+    if(station) {
+        globe(0x339EC4,-.52f*r,1.1f,-r*2.4f,r*.58f,r*.58f,r*.58f,40)
+        ring(0xAACDEE,-.52f*r,1.1f,-r*2.4f,r*.7f,r*.11f,.36f)
+        ring(0x78B3D0,-.52f*r,1.1f,-r*2.4f,r*.85f,r*.02f,.36f)
+        repeat(245) {
+            val a=random.nextFloat()*6.2832f
+            box(0xDFEEFF,r*3*cos(a),random.nextFloat()*r*4-r,r*3*sin(a),.029f,.029f,.029f)
+        }
+    }
+    if(neon) repeat(40) { i->
+        val a=i*.15708f
+        val x=cos(a)*r*2.15f
+        val z=sin(a)*r*2.15f
+        val top=random.nextFloat()*6+.8f
+        box(0x15172F,x,top/2,z,r*.27f,top,r*.25f,-a)
+        for(j in 1..(top*3).toInt()) {
+            val paint=if((i+j)%3==0) 0x2BDEFF else light
+            box(paint,x,j*.31f,z,r*.275f,.033f,r*.255f,-a)
+        }
+    }
+    if(villa) {
+        globe(0xFFEBB2,r,2.87f,-r*3,.86f,.86f,.86f,24)
+        for(i in 1..38) box(0x77E3EA,random.nextFloat()*r*3-r,-.15f,-d-i*.24f,
+            .45f+random.nextFloat()*1.3f,.035f,.034f)
+    }
+    if(garden || villa) repeat(if(garden) 26 else 10) { i->
+        val a=i*2.4f
+        val dist=r*(1.1f+random.nextFloat()*.57f)
+        val x=dist*sin(a); val z=dist*cos(a)
+        val h=.75f+random.nextFloat()*2.1f
+        if(garden || z>0f) {
+            box(0x664733,x,h*.5f,z,.17f,h,.17f)
+            for(j in 0..2) globe(if((i+j)%2==0) 0x417853 else 0x80B951,
+                x+sin(2f*j)*.47f,h+j*.24f,z+cos(2f*j)*.41f,.78f,.86f,.72f,10)
+        }
+    }
+}
+
+fun triangleMesh(vertices:List<Vertex>,name:String):MeshResource {
+    require(vertices.size in 3..65535 && vertices.size%3==0)
+    val descriptor=RawMeshDescriptorBuilder().use { builder ->
+        builder.streamLayout(RawMeshStreamLayout(bufferSlot=0,stride=12))
+            .streamAttribute(RawMeshStreamAttribute(attribute=MeshVertexAttribute.POSITION,
+                valueType=MeshVertexAttributeType.FLOAT3))
+            .vertexCount(vertices.size).indexCount(vertices.size)
+            .indexType(MeshIndexSizeType.UNSIGNED_SHORT).isDynamic(false)
+            .boundingBox(BoundingBox(center=Vector3.ZERO,halfExtent=Vector3(100f,100f,100f)))
+            .addSubMesh(0,vertices.size,0,name,PrimitiveType.TRIANGLES).build()
+    }
+    return descriptor.use { desc-> RawMesh.create(desc).use { raw->
+        check(raw.populateVertexBuffer(0) { bytes->
+            vertices.forEachIndexed { i,v->
+                bytes.putFloat(i*12,v.x)
+                bytes.putFloat(i*12+4,v.y)
+                bytes.putFloat(i*12+8,v.z)
+            }
+            true
+        })
+        check(raw.populateIndicesBuffer { bytes->
+            for(i in vertices.indices) bytes.putShort(i*2,i.toShort())
+            true
+        })
+        MeshResource.createWithRawMesh(raw,name)
+    } }
+}
+
+@Composable
+fun EnvironmentModel(s:Session,parent:Entity) {
+    val theme=s.realm
+    val f=s.room.floor
+    if(s.coverage==0 || (s.coverage<=50 && (s.scanning || s.page in listOf(Page.PLAY,Page.ORGANIZE)))) return
+    LaunchedEffect(parent,theme) {
+        val shapes=mutableListOf<MeshResource>()
+        val paints=mutableListOf<UnlitMaterial>()
+        val root=Entity()
+        parent.addChild(root)
+        try {
+            root.components[TransformComponent::class.java]!!.setPosition(Vector3(f.x,f.y,f.z))
+            val scene=withContext(Dispatchers.Default) { architecture(theme,f) }
+            for((color,points) in scene.parts) {
+                val material=UnlitMaterial.create()
+                paints+=material
+                material.setCullingMode(MaterialCullingMode.NONE)
+                material.setBaseColor(Color4((color shr 16)/255f,((color shr 8) and 255)/255f,(color and 255)/255f,1f))
+                for(chunk in points.chunked(60000)) {
+                    val mesh=triangleMesh(chunk,"hero_${theme.name}_${shapes.size}")
+                    shapes+=mesh
+                    root.addChild(ModelEntity(mesh,material))
+                }
+                yield()
+            }
+            awaitCancellation()
+        } catch(e:CancellationException) { throw e }
+        catch(e:Exception) {
+            android.util.Log.w("SweepScape","Environment mesh unavailable",e)
+            s.message="三维场景加载失败，请左旋恢复透视"
+        } finally {
+            root.destroy()
+            paints.forEach { it.close() }
+            shapes.forEach { it.close() }
+        }
+    }
+}

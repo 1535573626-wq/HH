@@ -59,4 +59,16 @@ class ArrangeTest {
         val missing=floor.copy(triangles=listOf(Point(0f,0f),Point(1f,0f),Point(1f,1f)))
         assertNotNull(change.guideProblem(missing,listOf(other)))
     }
+
+    @Test fun combinesMeasuredPatchesWithoutPaintingAcrossGapsOrTables() {
+        val a=Surface(Area.FLOOR,-1f,0f,0f,1f,1f)
+        val b=a.copy(x=1f,y=.02f)
+        val table=Surface(Area.TABLE,1f,.73f,1.8f,1.2f,.7f)
+        val floor=capturedFloor(listOf(a,b,a.copy(x=0f,y=.2f)),listOf(table))!!
+        assertTrue(floor.inside(Point(-1f,0f)))
+        assertTrue(floor.inside(Point(1f,0f)))
+        assertFalse(floor.inside(Point(0f,0f)))
+        assertTrue(floor.contains(Point(table.x,table.z)))
+        assertFalse(floor.inside(Point(table.x,table.z)))
+    }
 }

@@ -25,14 +25,14 @@ fun Mask.detailCells(): List<Int> {
     if(surface.area.upright || dirt.model==null) return emptyList()
     val candidates=cells.indices.filter { cells[it]>=3 }.shuffled(Random(90))
     val accepted=mutableListOf<Int>()
-    val gap=if(dirt==Dirt.MUD) 9 else 4
+    val gap=when(dirt) { Dirt.MUD->9; Dirt.LEAVES->3; else->4 }
     for(i in candidates) {
         if(accepted.none { j ->
             val x=i%cols-j%cols
             val z=i/cols-j/cols
             x*x+z*z<gap*gap
         }) accepted+=i
-        if(accepted.size==if(surface.area==Area.FLOOR) 72 else 14) break
+        if(accepted.size==if(surface.area==Area.FLOOR) 152 else 26) break
     }
     return accepted
 }
@@ -54,11 +54,12 @@ fun Debris(s:Session,root:Entity) {
                     val template=prototypes.getOrPut(path) { Entity.loadSuspend(path) }
                     val piece=template.clone(Entity.CloneOptions(recursive=true,shouldShareMaterialInstance=true)) ?: continue
                     val pt=zone.world((cell%m.cols+.5f)/m.cols,(cell/m.cols+.5f)/m.rows)
-                    val scale=if(m.dirt==Dirt.MUD) 1.75f else 1.45f
+                    val leaf=m.dirt==Dirt.LEAVES
+                    val scale=if(leaf) 1.2f+cell%11*.058f else if(m.dirt==Dirt.MUD) 1.75f else 1.45f
                     piece.components[TransformComponent::class.java]!!.apply {
                         setScaleVector(Vector3(scale,scale,scale))
-                        setPosition(Vector3(pt.x,zone.y+.016f,pt.z))
-                        setEulerAngles(EulerAngles(0f,(cell*43%360).toFloat(),0f))
+                        setPosition(Vector3(pt.x,zone.y+if(leaf) .022f+cell%4*.004f else .016f,pt.z))
+                        setEulerAngles(EulerAngles(if(leaf) (cell%13-6).toFloat() else 0f,(cell*43%360).toFloat(),0f))
                     }
                     piece.enabled=m.cells[cell]>0
                     layer.addChild(piece)

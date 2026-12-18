@@ -21,7 +21,8 @@ private val blue=Color(0xFF91DFFF)
 fun DrawScope.drawComparison(s:Session,f:Surface) {
     val a=s.arrangement
     val change=a.change
-    fun at(p:Point)=Offset((p.x/f.width+.5f)*size.width,(p.z/f.depth+.5f)*size.height)
+    val origin=s.room.origin
+    fun at(p:Point)=Offset(((p.x+origin.x-f.x)/f.width+.5f)*size.width,((p.z+origin.z-f.z)/f.depth+.5f)*size.height)
     fun outline(item:Footprint,color:Color,dotted:Boolean) {
         val w=item.w*size.width/f.width
         val d=item.d*size.height/f.depth
@@ -33,7 +34,7 @@ fun DrawScope.drawComparison(s:Session,f:Surface) {
     if(!a.confirmed && a.fits) a.aligned?.items?.forEach { outline(it,blue,true) }
     change?.now?.let { outline(it,amber,false) }
     change?.before?.let { outline(it,blue,true) }
-    if(change?.kind==Difference.MOVED && change.guideProblem(f,a.current?.items.orEmpty())==null) {
+    if(change?.kind==Difference.MOVED && change.guideProblem(origin,a.current?.items.orEmpty())==null) {
         val from=at(change.now!!.center)
         val to=at(change.before!!.center)
         val v=to-from
@@ -42,7 +43,7 @@ fun DrawScope.drawComparison(s:Session,f:Surface) {
         for(sign in listOf(-1,1))
             drawLine(Color.White,to,to-n*12f+Offset(-n.y,n.x)*(sign*7f),3f)
     }
-    s.selection?.let { outline(Footprint(Area.CHAIR,it.x-f.x,it.z-f.z,it.width,it.depth,it.y),amber,true) }
+    s.selection?.let { outline(Footprint(Area.CHAIR,it.x-origin.x,it.z-origin.z,it.width,it.depth,it.y),amber,true) }
 }
 
 // The world guide uses the measured footprint, never a design-mode proxy.
@@ -50,9 +51,9 @@ fun DrawScope.drawComparison(s:Session,f:Surface) {
 fun ReturnGuide(s:Session,parent:Entity) {
     val a=s.arrangement
     val dest=a.target ?: return
-    val f=s.room.floor
+    val f=s.room.origin
     val box=dest.surface(f)
-    if(!box.fitsInside(f,emptyList())) return
+    if(a.change?.guideProblem(f,a.current?.items.orEmpty())!=null || s.coverage>50) return
     DisposableEffect(parent,dest) {
         val root=Entity()
         parent.addChild(root)
@@ -61,6 +62,25 @@ fun ReturnGuide(s:Session,parent:Entity) {
         val fill=UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
             setBaseColor(Color4(.31f,.75f,1f,1f))
             setOpacity(.16f)
+        }
+        val now=a.change!!.now!!.surface(f)
+        val warm=UnlitMaterial.create().apply { setBaseColor(Color4(1f,.48f,.06f,1f)) }
+        fun marker(x:Float,z:Float,w:Float,d:Float) {
+            val part=ModelEntity(shape,warm)
+            part.components[TransformComponent::class.java]!!.apply {
+                setScaleVector(Vector3(w,.024f,d))
+                setPosition(Vector3(x,f.y+.046f,z))
+            }
+            root.addChild(part)
+        }
+        for(sign in listOf(-1,1)) {
+            marker(now.x+now.width*sign/2,now.z,.022f,now.depth)
+            marker(now.x,now.z+now.depth*sign/2,now.width,.022f)
+        }
+        val steps=(hypot(now.x-box.x,now.z-box.z)/.10f).toInt().coerceIn(2,45)
+        for(i in 1 until steps) {
+            val t=i.toFloat()/steps
+            marker(now.x+(box.x-now.x)*t,now.z+(box.z-now.z)*t,.04f,.04f)
         }
         val w=box.width
         val d=box.depth
@@ -81,7 +101,7 @@ fun ReturnGuide(s:Session,parent:Entity) {
             }
             for(j in listOf(-1,1)) edge(i*w/2,h/2,j*d/2,.012f,h,.012f)
         }
-        onDispose { root.destroy(); line.close(); fill.close(); shape.close() }
+        onDispose { root.destroy(); line.close(); fill.close(); warm.close(); shape.close() }
     }
 }
 
@@ -109,7 +129,7 @@ fun Organize(s:Session) {
                 a.ideal==null -> {
                     Label("留下家的理想布局",30,Color.White,true)
                     Label(if(plan.items.isEmpty()) "没识别到家具，可以补标或重新扫描。" else "核对地图，确认现在是你想保留的布局。",19,sub)
-                    Label("以后再次扫描，就能对比家具的位置。",18,sub)
+                    Label("未发现明显离排椅子。可在设计中指定整理目标。",18,sub)
                     if(plan.items.isNotEmpty()) Chip("保存理想房间",true) { s.saveIdeal() }
                 }
                 !a.confirmed -> {
@@ -125,22 +145,22 @@ fun Organize(s:Session) {
                         Label(if(a.restored>0) "已归位 ${a.restored} 件" else "布局与理想房间一致",28,accent,true)
                         Label("已对照 ${comparison.inPlace.size} 件家具",19,sub)
                     } else {
-                        Label("变化   ${a.index+1} / ${comparison.changes.size}",18,sub,true)
+                        Label((if(a.inferred) "疑似椅子未推回  ·  建议" else "变化")+"   ${a.index+1} / ${comparison.changes.size}",18,sub,true)
                         Label(change.title+"   "+when(change.kind) {
                             Difference.MOVED -> "偏移约 ${(change.before!!.center.distance(change.now!!.center)*100).roundToInt()} cm"
                             Difference.EXTRA -> "本次新发现"
                             Difference.UNSEEN -> "这次没有扫到"
                             Difference.UNCERTAIN -> "同类位置待核对"
                         },28,Color.White,true)
-                        val problem=change.guideProblem(s.room.floor,plan.items)
+                        val problem=change.guideProblem(s.room.origin,plan.items)
                         Label(problem ?: when(change.kind) {
-                            Difference.MOVED -> "橙色为当前位置，蓝色虚线框为目标。"
+                            Difference.MOVED -> if(a.inferred) "按同排椅子建议，先确认目标空闲。" else "橙色为当前位置，蓝色虚线框为目标。"
                             Difference.EXTRA -> "请确认是否保留当前布局。"
                             Difference.UNSEEN -> "可能被遮挡。请看向原位再复扫。"
                             Difference.UNCERTAIN -> "暂不引导移动，请核对原位并复扫。"
                         },18,sub)
                         Strip {
-                            if(change.kind==Difference.MOVED && problem==null) Chip("查看原位",true) { s.compact=true }
+                            if(change.kind==Difference.MOVED && problem==null) Chip(if(a.inferred) "查看建议位置" else "查看原位",true) { s.compact=true }
                             if(comparison.changes.size>1) Chip("下一处") { a.index=(a.index+1)%comparison.changes.size }
                         }
                     }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.*
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,7 +30,7 @@ private val helmets=listOf(0xFF46D0FD,0xFFFF966A,0xFFB89AFF,0xFF87E6A6).map { Co
 @Composable
 fun Avatar(face:Int,diameter:Int,action:(()->Unit)?=null,selected:Boolean=false) {
     val tint=helmets[face%helmets.size]
-    val button=if(action==null) Modifier else Modifier.semantics { contentDescription="头像 ${face+1}" }.clickable(onClick=action)
+    val button=if(action==null) Modifier else Modifier.semantics { contentDescription="头像 ${face+1}" }.spatialHoverEffect().clickable(onClick=action)
     Canvas(Modifier.size(diameter.dp).clip(CircleShape).then(button)) {
         val u=size.width/100
         fun p(x:Int,y:Int)=Offset(x*u,y*u)
@@ -73,7 +74,7 @@ fun GloveBadge(glove:Glove,d:Int=44) {
 fun Gear(s:Session) {
     if(!s.inLobby) { Spacer(Modifier.size(56.dp)); return }
     Canvas(Modifier.size(56.dp).clip(CircleShape).background(glass).border(1.dp,Color.White.copy(.45f),CircleShape)
-        .semantics { contentDescription="设置" }.clickable { s.changePage(Page.SETTINGS) }) {
+        .semantics { contentDescription="设置" }.spatialHoverEffect().clickable { s.changePage(Page.SETTINGS) }) {
         val u=size.width/56
         repeat(8) { i->rotate(i*45f) {
             drawLine(Color.White,center-Offset(0f,10*u),center-Offset(0f,14*u),5*u,StrokeCap.Round)
@@ -82,43 +83,7 @@ fun Gear(s:Session) {
     }
 }
 
-@Composable
-fun Dial(s:Session) {
-    Strip {
-        Chip("−") { s.turn(s.coverage-10) }
-        Box(Modifier.size(90.dp),contentAlignment=Alignment.Center) {
-            Canvas(Modifier.fillMaxSize().semantics { contentDescription="全景覆盖率" }.pointerInput(s) {
-                awaitEachGesture {
-                    fun adjust(pos:Offset) {
-                        val p=pos-Offset(size.width/2f,size.height/2f)
-                        val angle=atan2(p.x,-p.y)*180/PI
-                        if(p.getDistance()>size.width*.16f) s.turn(((angle+135)*100/270).roundToInt())
-                    }
-                    val first=awaitFirstDown()
-                    adjust(first.position)
-                    first.consume()
-                    while(true) {
-                        val c=awaitPointerEvent().changes.firstOrNull { it.id==first.id } ?: break
-                        if(!c.pressed) break
-                        adjust(c.position)
-                        c.consume()
-                    }
-                }
-            }) {
-                val inset=size.width*.09f
-                val arc=Size(size.width-2*inset,size.height-2*inset)
-                val style=Stroke(size.width*.07f,cap=StrokeCap.Round)
-                drawArc(tile,135f,270f,false,Offset(inset,inset),arc,style=style)
-                drawArc(accent,135f,2.7f*s.coverage,false,Offset(inset,inset),arc,style=style)
-                rotate(-135f+2.7f*s.coverage) { drawCircle(Color.White,inset*.7f,Offset(center.x,inset)) }
-            }
-            Label("${s.coverage}%",19,Color.White,true)
-        }
-        Chip("＋") { s.turn(s.coverage+10) }
-    }
-}
-
-private val colors=listOf(0xFF75C9FF,0xFFFFBC76,0xFFC3AAFF).map { Color(it) }
+private val colors=listOf(0xFF3BF3FF,0xFFFF838C,0xFFBE8BFF).map { Color(it) }
 private val names=listOf("清洁","整理","设计")
 private val captions=listOf("立即开扫","对比房间","试摆家具")
 private val destinations=listOf(Page.PLAY,Page.ORGANIZE,Page.DESIGN)
@@ -134,15 +99,21 @@ fun ModeCard(s:Session,i:Int,art:ImageBitmap) {
     val down by source.collectIsPressedAsState()
     val target=when { down -> .96f; hovered -> 1.09f; else -> 1f }
     val magnification by animateFloatAsState(target,label="mode")
-    val shape=RoundedCornerShape(42.dp)
+    val shape=RoundedCornerShape(30.dp,30.dp,30.dp,9.dp)
     Box(frame.clip(shape).background(Brush.linearGradient(listOf(
-        lerp(light,Color.White,.85f),lerp(light,Color.White,.42f),light)))
-        .border(if(hovered) 4.dp else 2.dp,Color.White.copy(.8f),shape)
-        .hoverable(source).clickable(interactionSource=source,indication=null) { s.openMode(destinations[i]) }) {
+        lerp(ink,light,.27f),ink,Color(0xFF151434))))
+        .border(if(hovered) 4.dp else 2.dp,light.copy(if(hovered) 1f else .7f),shape)
+        .hoverable(source).spatialHoverEffect().clickable(interactionSource=source,indication=null) { s.openMode(destinations[i]) }) {
         Canvas(Modifier.fillMaxSize()) {
             val u=size.width/314f
             val glow=Offset(158*u,117*u)
-            drawCircle(Brush.radialGradient(listOf(Color.White.copy(.72f),Color.Transparent),glow,171*u),171*u,glow)
+            drawCircle(Brush.radialGradient(listOf(light.copy(.5f),Color.Transparent),glow,171*u),171*u,glow)
+            for(k in 0..2) {
+                val radius=(99+13*k)*u
+                drawArc(light.copy(.52f-.1f*k),-68f+k*47f,233f,false,glow-Offset(radius,radius),
+                    Size(radius*2,radius*2),style=Stroke(if(k==0) 2*u else u))
+            }
+            for(k in 0..4) drawLine(light.copy(.94f-.14f*k),Offset((23+8*k)*u,30*u),Offset((29+8*k)*u,20*u),3*u)
             val base=Offset(157*u,235*u)
             scale(1f,.13f,base) {
                 drawCircle(Brush.radialGradient(listOf(Color(0x550D1C37),Color.Transparent),base,110*u),110*u,base)
@@ -151,16 +122,16 @@ fun ModeCard(s:Session,i:Int,art:ImageBitmap) {
             drawImage(art,IntOffset(i*724,0),IntSize(724,724),
                 IntOffset(((size.width-side)/2).roundToInt(),(134*u-side*.5f).roundToInt()),
                 IntSize(side.roundToInt(),side.roundToInt()),filterQuality=FilterQuality.High)
-            drawRect(Brush.verticalGradient(listOf(Color.Transparent,Color.White.copy(.78f)),250*u))
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent,ink.copy(.96f)),213*u))
         }
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal=28.dp,vertical=21.dp),
             horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
             Column {
-                Label(names[i],34,ink,true)
-                Label(captions[i],18,Color(0xFF3A4A63))
+                Label(names[i],34,Color.White,true)
+                Label(captions[i],18,light)
             }
-            Canvas(Modifier.size(50.dp).background(if(hovered) ink else Color.White.copy(.76f), CircleShape)) {
-                val c=if(hovered) Color.White else ink
+            Canvas(Modifier.size(50.dp).background(if(hovered) Color.White else light, CircleShape)) {
+                val c=ink
                 val u=size.width/50
                 drawLine(c,Offset(15*u,25*u),Offset(35*u,25*u),3*u,StrokeCap.Round)
                 for(sign in listOf(1,-1)) drawLine(c,Offset(35*u,25*u),Offset(26*u,(25+sign*9)*u),3*u,StrokeCap.Round)
@@ -180,10 +151,10 @@ fun Brand(d:Int=42) {
         drawPath(path,Color.White,style=Stroke(4*u,join=StrokeJoin.Round))
         val star=Path().apply {
             moveTo(24*u,14*u)
-            quadraticBezierTo(25*u,25*u,36*u,26*u)
-            quadraticBezierTo(25*u,27*u,24*u,38*u)
-            quadraticBezierTo(23*u,27*u,12*u,26*u)
-            quadraticBezierTo(23*u,25*u,24*u,14*u)
+            quadraticTo(25*u,25*u,36*u,26*u)
+            quadraticTo(25*u,27*u,24*u,38*u)
+            quadraticTo(23*u,27*u,12*u,26*u)
+            quadraticTo(23*u,25*u,24*u,14*u)
         }
         drawPath(star,accent)
     }
@@ -210,7 +181,7 @@ fun LobbyActions(s:Session) {
         horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
         if(s.inLobby) {
             Box(Modifier.width(130.dp),contentAlignment=Alignment.Center) { Chip("自定义清洁") { s.openMode(Page.SETUP) } }
-            Row(Modifier.clip(CircleShape).clickable { s.changePage(Page.STATS) }.padding(6.dp),
+            Row(Modifier.clip(CircleShape).spatialHoverEffect().clickable { s.changePage(Page.STATS) }.padding(6.dp),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 Avatar(s.hero.face,88)
                 Column {
@@ -231,8 +202,8 @@ fun Environment(s:Session) {
         Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             Realm.entries.forEach { r->
                 Column(Modifier.width(182.dp).clip(RoundedCornerShape(24.dp))
-                    .background(if(s.realm==r && s.opacity>0) accent else tile)
-                    .clickable { s.switchTheme(r) }.padding(5.dp),
+                    .background(if(s.realm==r && s.coverage>0) accent else tile)
+                    .spatialHoverEffect().clickable { s.switchTheme(r) }.padding(5.dp),
                     horizontalAlignment=Alignment.CenterHorizontally) {
                     val assets=LocalContext.current.assets
                     val image=remember(r) { assets.open("${r.texture}.png").use {
@@ -240,16 +211,16 @@ fun Environment(s:Session) {
                     } }
                     Image(image,null,Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(20.dp)),contentScale=ContentScale.Crop)
                     Spacer(Modifier.height(8.dp))
-                    Label(r.title,19,if(s.realm==r && s.opacity>0) ink else Color.White,true)
+                    Label(r.title,19,if(s.realm==r && s.coverage>0) ink else Color.White,true)
                     Spacer(Modifier.height(5.dp))
                 }
             }
         }
-        Strip { Label("透视",18,sub); Dial(s); Label("全景",18,sub) }
-        Label("请原地预览。开始劳动时会自动恢复透视。",18,sub)
+        Label("头显旋钮    ${s.coverage}%    ·    向左恢复透视，向右进入三维场景",20,accent,true)
+        Label("原地体验，清洁或整理时请保持看得清真实环境。",18,sub)
         Strip {
-            Chip("恢复透视") { s.turn(0) }
-            Chip("看全景") { if(s.coverage==0) s.turn(100); s.environments=false; s.compact=true }
+            if(s.room.shell!=null) Chip(if(s.shellVisible) "关闭扫描换景" else "扫描换景",s.shellVisible) { s.toggleShell() }
+            Chip("收起窗口") {  s.environments=false; s.compact=true }
             Chip("返回大厅",true) { s.environments=false }
         }
     }
@@ -262,14 +233,14 @@ fun Roles(s:Session) {
     Label(if(s.heroes.isEmpty()) "创建角色，开始你的第一次清洁" else "今天，谁来出发？",24,sub)
     Row(Modifier.horizontalScroll(scroll),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(20.dp)) {
         s.heroes.forEach { h ->
-            Column(Modifier.width(190.dp).clip(RoundedCornerShape(34.dp)).background(Brush.verticalGradient(listOf(helmets[h.face].copy(.30f),tile))).border(1.dp,Color.White.copy(.35f),RoundedCornerShape(34.dp)).clickable { s.login(h) }.padding(16.dp),
+            Column(Modifier.width(190.dp).clip(RoundedCornerShape(34.dp)).background(Brush.verticalGradient(listOf(helmets[h.face].copy(.30f),tile))).border(1.dp,Color.White.copy(.35f),RoundedCornerShape(34.dp)).spatialHoverEffect().clickable { s.login(h) }.padding(16.dp),
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Avatar(h.face,118)
                 Label(h.name,21,Color.White,true)
                 Label("Lv. ${h.level}",17,accent)
             }
         }
-        Column(Modifier.size(190.dp,216.dp).clip(RoundedCornerShape(26.dp)).background(accent.copy(.13f)).clickable { s.create() },
+        Column(Modifier.size(190.dp,216.dp).clip(RoundedCornerShape(26.dp)).background(accent.copy(.13f)).spatialHoverEffect().clickable { s.create() },
             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
             Box(Modifier.size(94.dp).border(2.dp,accent,CircleShape),contentAlignment=Alignment.Center) { Label("＋",46,accent) }
             Spacer(Modifier.height(15.dp))

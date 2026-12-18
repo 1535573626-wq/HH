@@ -12,12 +12,19 @@ fun mainApp(scope:SpatialAppScope) = with(scope) {
     val current=mutableStateOf<Session?>(null)
     DefaultStage {
         val context=LocalContext.current
-        val s=remember { Session(context.getSharedPreferences("sweep",0)) }
-        DisposableEffect(s) {
-            current.value=s
-            onDispose { if(current.value===s) current.value=null }
-        }
+        val s=remember { current.value ?: Session(context.getSharedPreferences("sweep",0)).also { current.value=it } }
         PicoTheme { HomeStage(s) }
+    }
+    Stage(id=DESIGN_STAGE) {
+        current.value?.let { PicoTheme { HomeStage(it,true) } }
+    }
+    WindowContainer(id=MAIN_WINDOW,form=Form.Planar,enableMaterialBackground=false,
+        defaultSize=WindowContainerSize(width=1024.dp,height=704.dp)) {
+        current.value?.let { PicoTheme { HeroControls(it,false) } }
+    }
+    WindowContainer(id=TOOL_WINDOW,form=Form.Planar,enableMaterialBackground=false,
+        defaultSize=WindowContainerSize(width=660.dp,height=132.dp)) {
+        current.value?.let { PicoTheme { HeroControls(it,true) } }
     }
     WindowContainer(id=MAP_WINDOW,form=Form.Planar,defaultSize=WindowContainerSize(width=540.dp,height=580.dp),
         placement={

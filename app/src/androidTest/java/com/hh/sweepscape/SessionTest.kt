@@ -63,9 +63,15 @@ class SessionTest {
         assertEquals(Page.LOBBY,s.page)
         s.dialog=null
         assertEquals(65,s.hero.weight)
-        s.openMode(Page.ORGANIZE)
-        s.saveIdeal()
         val captured=s.room
+        s.openMode(Page.ORGANIZE)
+        if(!s.simulatedDevice) {
+            assertEquals(Page.SCAN,s.page)
+            assertEquals(SPACE,s.request)
+            s.request=""
+            s.scanned(captured)
+        }
+        s.saveIdeal()
         val shifted=captured.copy(detected=captured.furniture.map { it.copy(z=it.z+.61f) })
         s.askScan(Page.ORGANIZE)
         s.scanned(shifted)
@@ -100,11 +106,12 @@ class SessionTest {
         s.create()
         s.confirmName()
         s.scanned(Room.studio().copy(demo=false))
-        s.turn(105)
-        assertEquals(100,s.opacity)
+        s.crown(105)
+        assertEquals(100,s.coverage)
+        s.crown(22)
         s.changePage(Page.SETUP)
         s.start()
-        assertEquals(0,s.opacity)
+        assertEquals(22,s.coverage)
         s.finishCleaning()
         assertEquals(Page.PLAY,s.page)
         s.sweep(Point(.2f,.4f))
@@ -117,7 +124,7 @@ class SessionTest {
         s.back()
         assertEquals(Dialog.ENCOURAGE,s.dialog)
         s.back()
-        assertEquals(100,s.opacity)
+        assertEquals(22,s.coverage)
     }
 
     @Test fun dailyWelcomeAndSkinBelongToOneHero() {
@@ -275,6 +282,36 @@ class SessionTest {
         assertEquals(original,s.room)
         assertEquals(2,s.arrangement.current!!.items.size)
         assertEquals(0,s.arrangement.restored)
+    }
+
+    @Test fun designUsesCompactFullSpaceAndRejectsBadDrops() {
+        val prefs=context.getSharedPreferences("test-pick",0)
+        prefs.edit().clear().commit()
+        val s=Session(prefs,false)
+        s.create()
+        s.confirmName()
+        s.scanned(Room.studio().copy(demo=false))
+        s.dialog=null
+        s.crown(26)
+        s.openMode(Page.DESIGN)
+        assertTrue(s.compact)
+        s.crown(5)
+        assertEquals(100,s.coverage)
+        s.preview(0,Point(90f,90f))
+        s.drop(true)
+        assertNull(s.pick)
+        assertEquals(s.baseline,s.layout)
+        s.preview(0,Point(0f,-1f),true)
+        s.drop(false)
+        assertEquals(s.baseline,s.layout)
+        s.preview(0,Point(0f,-1f),true)
+        s.drop(true)
+        assertNotEquals(s.baseline,s.layout)
+        s.saveIdeal()
+        assertNotNull(IdealStore(prefs).load(s.hero.id))
+        s.back()
+        assertEquals(Page.LOBBY,s.page)
+        assertEquals(5,s.coverage)
     }
 
     @Test fun tripoVariantsPackaged() {

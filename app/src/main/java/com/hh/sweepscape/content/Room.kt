@@ -37,7 +37,7 @@ data class Surface(val area: Area, val x: Float, val y: Float, val z: Float,
         abs(p.x-x) <= width/2+margin && abs(p.z-z) <= depth/2+margin
     fun fitsInside(floor: Surface, others: List<Surface>): Boolean {
         if (abs(x-floor.x)+width/2 > floor.width/2 || abs(z-floor.z)+depth/2 > floor.depth/2) return false
-        if (others.any { it.area != area && abs(it.x-x)<(width+it.width)/2 && abs(it.z-z)<(depth+it.depth)/2 }) return false
+        if (others.any { it !== this && abs(it.x-x)<(width+it.width)/2 && abs(it.z-z)<(depth+it.depth)/2 }) return false
         return (-2..2).all { i -> (-2..2).all { j ->
             floor.inside(Point(x+i*width/4,z+j*depth/4))
         }}
@@ -56,9 +56,13 @@ data class Surface(val area: Area, val x: Float, val y: Float, val z: Float,
 data class Room(
     val surfaces:List<Surface>,
     val demo:Boolean,
-    val detected:List<Surface> = emptyList()
+    val detected:List<Surface> = emptyList(),
+    val shell:RoomShell?=null,
+    val reference:Surface?=null,
+    val details:Map<Surface,List<Vertex>> = emptyMap()
 ) {
     val floor = surfaces.first { it.area == Area.FLOOR }
+    val origin get()=reference ?: floor
     val furniture = detected.ifEmpty { surfaces.filter { it.area.movable } }
     companion object {
         fun studio() = Room(listOf(
@@ -90,6 +94,12 @@ class Mask(val surface: Surface, val dirt: Dirt, obstacles: List<Surface>, seed:
             val v = (i/cols+.5f)/rows
             val p = surface.world(u,v)
             if (surface.area == Area.FLOOR && (obstacles.any { it.contains(p,.06f) } || !surface.inside(p))) continue
+            if(dirt==Dirt.LEAVES) {
+                // Cover the accessible floor with a jittered layer, even in large spaces.
+                val density=(surface.width*surface.depth*100f/cells.size).coerceIn(.10f,.92f)
+                if(rng.nextFloat()<density) cells[i]=3
+                continue
+            }
             if (dirt == Dirt.DUST) { cells[i]=4; continue }
             val dist = clusters.minOf { hypot((it.x-u)*surface.width,(it.z-v)*surface.depth) }
             val amount = .34f + .09f*sin(u*49)*cos(v*61) + .07f*rng.nextFloat()-dist
@@ -105,7 +115,7 @@ class Mask(val surface: Surface, val dirt: Dirt, obstacles: List<Surface>, seed:
             }
             if(i!=null) cells[i]=3
         }
-        if (scatter && !surface.area.upright) {
+        if (scatter && dirt!=Dirt.LEAVES && !surface.area.upright) {
             val limit = if (surface.area==Area.FLOOR) 72 else 14
             val kept = mutableListOf<Int>()
             for(i in cells.indices.filter { cells[it]>0 }.shuffled(rng)) {

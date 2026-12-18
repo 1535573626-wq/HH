@@ -40,8 +40,12 @@ class Session(
     val reuse get()=scanFrom==Page.CREATE && !room.demo
     var exclusions by mutableStateOf(emptyList<Surface>())
     var selection by mutableStateOf<Surface?>(null)
-    var choices by mutableStateOf(mapOf(Area.FLOOR to Dirt.DUST))
+    var choices by mutableStateOf(mapOf(Area.FLOOR to Dirt.LEAVES))
     var round by mutableStateOf(Round(room,choices,today.toEpochDay().toInt()))
+    var visibleWindow by mutableStateOf("")
+    var gaze by mutableIntStateOf(-1)
+    var eyeActive by mutableStateOf(false)
+    var eyeAllowed by mutableStateOf(false)
     var compact by mutableStateOf(false)
     var paused by mutableStateOf(false)
         private set
@@ -50,11 +54,10 @@ class Session(
     var coverage by mutableIntStateOf(0)
         private set
     val canPreview get()=page==Page.LOBBY || design
-    // A cold emulator can have no passthrough feed. Keep this backdrop strictly off real work surfaces.
-    val opacity get()=when {
-        canPreview -> coverage
-        simulatedDevice && room.demo && (rehearsal || page==Page.ROLES || page==Page.CREATE) -> 100
-        else -> 0
+    var shellVisible by mutableStateOf(false)
+    fun toggleShell() {
+        if(!canPreview || room.shell==null) return
+        shellVisible=!shellVisible
     }
     var active by mutableIntStateOf(0)
     val mask get() = round.masks[active]
@@ -64,17 +67,106 @@ class Session(
     var lastSound by mutableLongStateOf(0L)
     var preview by mutableStateOf(false)
     var scanning by mutableStateOf(false)
+    var scanMeshes by mutableStateOf(emptyList<com.pico.spatial.sense.mesh.MeshAnchor>())
+    var scanFloor by mutableStateOf<Surface?>(null)
+    var scanTicks by mutableIntStateOf(0)
+    var finishRequested by mutableStateOf(false)
+    val scanDuration get()=if(simulatedDevice) 7 else 24
     var message by mutableStateOf("")
     var request by mutableStateOf("")
     var tracked by mutableStateOf(false)
+    val hands=HandFrames()
+    var showGlove by mutableStateOf(false)
+    fun toggleGlove() {
+        showGlove=!showGlove
+        prefs.edit { putBoolean("hero.${hero.id}.gauntlet",showGlove) }
+        if(showGlove && !tracked) request=HAND
+    }
+    var handReady by mutableStateOf(false)
+    var handAim by mutableStateOf<Point?>(null)
+    var heldFrameTime=0L
+    var gripStage by mutableStateOf(GripStage.OFF)
+        private set
+    var gripHint by mutableStateOf("")
+    var rightGrip by mutableStateOf(true)
+    var focus:Point?=null
+    var focusTime=0L
+    private var offset:GripOffset?=null
+    private val filter=GripFilter()
+    private var released=false
+    var usedGrip by mutableStateOf(false)
+        private set
+    val holding get()=gripStage!=GripStage.OFF
+    val gripHand get()=if(rightGrip) "右" else "左"
+    val freeHand get()=if(rightGrip) "左" else "右"
+    fun grip(on:Boolean) {
+        lift()
+        filter.reset()
+        released=false
+        offset=null
+        gripStage=if(on) GripStage.AIM else GripStage.OFF
+        gripHint=if(on) "${gripHand}手握杆，低头对准扫头" else ""
+        if(on && !tracked) request=HAND
+    }
+    fun gripFrame(hand:Palm?,pinch:Float?,now:Long) {
+        if(!holding || !playing || !compact) { filter.reset(); released=false; return }
+        val f=room.floor
+        if(pinch==null) released=false else if(pinch<.45f) released=true
+        val confirm=released && pinch!=null && pinch>.82f
+        if(confirm) released=false
+        val anchor=offset
+        if(anchor==null) {
+            val target=focus?.takeIf { now-focusTime in 0..180 && f.inside(it) }
+            handAim=target?.let { f.uv(it.x,f.y,it.z) }
+            val fit=if(hand!=null && target!=null) GripOffset.fit(hand,target,f) else null
+            gripHint=when {
+                hand==null -> "请让头显看见${gripHand}手"
+                !hand.bent -> "${gripHand}手握住工具"
+                target==null -> "看向已扫描的地面"
+                fit==null -> "请靠近扫头，保持贴地"
+                else -> "对准扫头，${freeHand}手捏合"
+            }
+            if(confirm && fit!=null) {
+                offset=fit
+                gripStage=GripStage.CHECK
+                gripHint="试推，核对圆环位置"
+            }
+            return
+        }
+        val filtered=filter.update(hand?.let { anchor.estimate(it,f) },now)
+        if(filtered==null) {
+            lift()
+            gripHint=when {
+                hand==null -> "握持手丢失，已停笔"
+                !hand.bent -> "请重新握紧工具"
+                else -> "回到贴地姿势或重校"
+            }
+            return
+        }
+        val uv=f.uv(filtered.x,f.y,filtered.z)
+        handAim=uv
+        if(gripStage==GripStage.CHECK) {
+            gripHint="试推核对，${freeHand}手捏合开扫"
+            if(confirm) {
+                gripStage=GripStage.SWEEP
+                lift()
+                usedGrip=true
+            }
+            return
+        }
+        gripHint="扫头估算 · 保持直推"
+        sweep(uv,estimate=true)
+    }
     var controller by mutableStateOf(false)
     var tool by mutableStateOf<Tool?>(null)
     var configuring by mutableStateOf(false)
+    var implementIndex by mutableIntStateOf(0)
+    val toolNames=listOf("吸尘器","扫把","洗地机")
     var widthCm by mutableIntStateOf(30)
     var offsetCm by mutableIntStateOf(0)
     var latest:ToolPose?=null
     var poseTime=0L
-    val radius get()=(tool?.widthCm ?: 56)*.005f
+    val radius get()=(if(holding) widthCm else tool?.widthCm ?: 56)*.005f
     fun calibrate() {
         val p=latest
         if(p==null || !p.isValid() || SystemClock.elapsedRealtime()-poseTime>300) {
@@ -93,6 +185,7 @@ class Session(
     }
     var baseline by mutableStateOf(room.withProxies())
     var layout by mutableStateOf(baseline)
+    var pick by mutableStateOf<HeldPiece?>(null)
     var selected by mutableIntStateOf(0)
     var assisted by mutableStateOf(false)
     var heading by mutableFloatStateOf(0f)
@@ -102,6 +195,14 @@ class Session(
     var sorted by mutableIntStateOf(0)
     val arrangement=RoomComparison(IdealStore(prefs))
     var environments by mutableStateOf(false)
+    var crownLevel by mutableIntStateOf(0)
+        private set
+    fun crown(value:Int) {
+        crownLevel=value.coerceIn(0,100)
+        if(!design) coverage=crownLevel
+        if(crownLevel>50 && playing) pause()
+        if(crownLevel==0 && page==Page.PLAY) lift()
+    }
     private var quick=false
     private val preferenceKey get()="hero.${hero.id}.cleaning"
     private fun previousChoices():Map<Area,Dirt> {
@@ -110,7 +211,7 @@ class Session(
             val entry=saved.firstOrNull { it.startsWith(surface.area.name+"=") }
             val dirt=Dirt.entries.find { it.name==entry?.substringAfter("=") }
             dirt?.let { surface.area to it }
-        }.toMap().ifEmpty { mapOf(Area.FLOOR to Dirt.DUST) }
+        }.toMap().ifEmpty { mapOf(Area.FLOOR to Dirt.LEAVES) }
     }
     fun openMode(target:Page) {
         if(page!=Page.LOBBY || dialog!=null) return
@@ -119,11 +220,11 @@ class Session(
             arrangement.begin(hero.id)
             startClock()
             sorted=0
-            if(room.demo || arrangement.ideal!=null) {
+            if(!simulatedDevice || room.demo || arrangement.ideal!=null) {
                 rescanArrangement()
                 return
             }
-            arrangement.receive(Blueprint.capture(room))
+            arrangement.inspect(room)
         }
         changePage(if(quick) Page.SETUP else target)
         if(page==Page.SCAN) request=SPACE
@@ -138,7 +239,15 @@ class Session(
         askScan(Page.ORGANIZE)
         request=SPACE
     }
+    val canSetTarget get()=design && !room.demo && baseline.isNotEmpty() && baseline.all { it in room.furniture }
     fun saveIdeal() {
+        if(canSetTarget) {
+            val objects=room.furniture.map { item->layout.getOrNull(baseline.indexOf(item)) ?: item }
+            IdealStore(prefs).save(hero.id,Blueprint.capture(room.copy(detected=objects)))
+            message="试摆方案已设为整理目标，回大厅选择整理即可对比"
+            dialog=null
+            return
+        }
         if(room.demo || page!=Page.ORGANIZE || arrangement.current?.items.isNullOrEmpty()) return
         arrangement.save(hero.id)
         dialog=null
@@ -148,7 +257,7 @@ class Session(
         if(scanNext==Page.ORGANIZE) {
             if(scanFrom==Page.LOBBY) startClock()
             if(rehearsal) arrangement.sample(room)
-            else arrangement.receive(Blueprint.capture(room))
+            else arrangement.inspect(room)
         }
         changePage(scanNext)
         if(quick && page==Page.SETUP) { quick=false; start() }
@@ -163,7 +272,7 @@ class Session(
     val clearedArea get()=round.masks.sumOf {
         if(it.dirt!=Dirt.DUST) 0.0 else it.surface.width.toDouble()*it.surface.depth*(it.total-it.left)/it.cells.size
     }
-    val layoutKey get()="hero.${hero.id}.layout_"+room.surfaces.joinToString { "${it.area}:${(it.width*10).roundToInt()}:${(it.depth*10).roundToInt()}" }
+    val layoutKey get()="hero.${hero.id}.layout_"+(room.surfaces+baseline.filter { it.area==Area.CHAIR }).joinToString { "${it.area}:${(it.width*10).roundToInt()}:${(it.depth*10).roundToInt()}" }
 
     private fun saveHero(h:Hero) {
         profiles.save(h)
@@ -225,6 +334,7 @@ class Session(
         today=date()
         val welcome=Festival.on(today)!=null && h.welcomed!=today.toString()
         saveHero(h.enter(today))
+        showGlove=prefs.getBoolean("hero.${h.id}.gauntlet",false)
         layout=baseline
         selected=0
         choices=previousChoices()
@@ -238,6 +348,7 @@ class Session(
 
     fun changePage(target:Page) {
         if(scanning || request.isNotEmpty()) return
+        if(holding && target!=Page.PLAY) grip(false)
         selection=null
         if(target==Page.SETUP) { tool=null; configuring=false }
         if(target==Page.LOBBY && room.demo) rehearsal=false
@@ -246,17 +357,27 @@ class Session(
         }
         lift()
         preview=false
+        pick=null
+        gaze=-1
+        if(target==Page.DESIGN) {
+            coverage=100
+            shellVisible=room.shell!=null
+        } else if(design || (shellVisible && target!=Page.LOBBY)) {
+            shellVisible=false
+            coverage=0
+        }
         page=target
-        compact=false
+        if(target!=Page.DESIGN) coverage=crownLevel
+        compact=target==Page.DESIGN
         dialog=null
-        if(target==Page.ROLES) { coverage=0; tracked=false; rehearsal=false; selection=null }
+        if(target==Page.ROLES) { tracked=false; rehearsal=false; selection=null }
         environments=false
         message=when(target) {
             Page.DESIGN -> "拖动平面图试摆，现实家具仍在原位"
             Page.PLAY -> when {
                 simulatedDevice -> "拖动左侧地图清扫，或播放演示"
                 tool!=null -> "按住右手柄侧握键清扫，请先原地测试直推和抬起"
-                else -> "手柄射线练习   ·   按住右手柄侧握键瞄准污渍"
+                else -> "收起控制台后，右手瞄准污渍，捏合并扫动"
             }
             else -> ""
         }
@@ -286,6 +407,7 @@ class Session(
                 Page.CREATE -> changePage(Page.ROLES)
                 Page.SCAN -> { quick=false; changePage(scanFrom) }
                 Page.SETUP -> if(configuring) { configuring=false; message="" } else changePage(Page.LOBBY)
+                Page.DESIGN -> if(!compact) compact=true else changePage(Page.LOBBY)
                 Page.RESULT -> dialog=Dialog.ENCOURAGE
                 Page.PLAY -> { if(!paused) pause(); dialog=Dialog.LEAVE }
                 Page.ORGANIZE -> when {
@@ -298,23 +420,23 @@ class Session(
             }
         }
     }
-    fun turn(value:Int) { if(canPreview) coverage=value.coerceIn(0,100) }
     fun switchTheme(next:Realm) {
         realm=next
         round.realm=next
-        if(coverage==0 && canPreview) turn(60)
     }
     fun nextTheme() { if(canPreview) switchTheme(Realm.entries[(realm.ordinal+1)%Realm.entries.size]) }
     private fun startClock() { began=SystemClock.elapsedRealtime(); elapsed=0; paused=false }
     fun elapsedSeconds()=(elapsed + if(paused || began==0L) 0L else SystemClock.elapsedRealtime()-began)/1000
     fun pause() {
+        if(paused && crownLevel>50) return
+        if(holding) grip(false)
         val now=SystemClock.elapsedRealtime()
         if(!paused && began!=0L) elapsed+=now-began else if(paused && began!=0L) began=now
         paused=!paused
         lift()
         preview=false
     }
-    fun lift() { round.lift(); cursor=null }
+    fun lift() { round.lift(); cursor=null; handAim=null }
     fun start():Boolean {
         if((room.demo && !rehearsal) || page!=Page.SETUP) return false
         val game=Round(room,choices,date().toEpochDay().toInt(),exclusions)
@@ -325,6 +447,7 @@ class Session(
         lastSound=0L
         game.realm=realm
         assisted=false
+        usedGrip=false
         revision++
         startClock()
         began=0L
@@ -333,11 +456,11 @@ class Session(
         return true
     }
     fun selectMask(i:Int) { lift(); preview=false; active=i; revision++ }
-    fun sweep(p: Point, physical:Boolean=false) {
-        if(!playing || (tool!=null && !physical && !simulatedDevice)) return
+    fun sweep(p: Point, physical:Boolean=false,estimate:Boolean=false) {
+        if(crownLevel>50 || !playing || holding!=estimate || (tool!=null && !physical && !simulatedDevice)) return
         val now=SystemClock.elapsedRealtime()
         val was=mask
-        val amount=round.stroke(was,p,now,physical && tool!=null && !simulatedDevice,radius)
+        val amount=round.stroke(was,p,now,estimate || (physical && tool!=null && !simulatedDevice),radius)
         cursor=p
         if(!physical && amount>0) assisted=true
         if(amount>0) {
@@ -357,7 +480,8 @@ class Session(
         today=date()
         sortingResult=false
         earned=if(practice) 0 else max(1,round.percent)
-        val line=if(practice) "练习   ${round.percent}%   ·   ${clockText(elapsedSeconds())}"
+        val line=if(usedGrip) "扫头估算练习   ${round.percent}%   ·   ${clockText(elapsedSeconds())}"
+            else if(practice) "练习   ${round.percent}%   ·   ${clockText(elapsedSeconds())}"
             else "扫头   ${round.percent}%  ·  ${clockText(elapsedSeconds())}  ·  活动 ${round.activeMs/1000}s  ·  ≈ $calorie kcal"
         saveHero(hero.record(today,line,earned,real=!practice))
         encouragement=when {
@@ -382,7 +506,9 @@ class Session(
         val item=layout.getOrNull(selected) ?: return
         val target=room.floor.world(u,v)
         val moved=item.copy(x=target.x,z=target.z)
-        if(!moved.fitsInside(room.floor,layout)) { message="与家具重叠或超出边界  ·  已保留上一个位置"; return }
+        if(!canPlace(selected,moved)) {
+            message="与家具重叠或超出边界  ·  已保留上一个位置"; return
+        }
         layout=layout.toMutableList().also { it[selected]=moved }
         message="虚拟${item.area.title}已移动  ·  现实家具仍在原位"
     }
@@ -393,17 +519,21 @@ class Session(
     }
     fun save() {
         val f=room.floor
-        prefs.edit { putString(layoutKey,layout.joinToString(";") { "${it.x-f.x},${it.z-f.z}" }) }
+        prefs.edit { putString(layoutKey,layout.joinToString(";") { "${it.x-f.x},${it.z-f.z},${it.yaw}" }) }
         message="布局已保存在本机  ·  不改变清扫边界"
     }
     fun restore() {
         val entries=prefs.getString(layoutKey,null)?.split(";")?.takeIf { it.size==baseline.size }
         if(entries==null) { message="当前房型还没有已存方案"; return }
         val result=baseline.mapIndexed { i,item ->
-            val (x,z)=entries[i].split(",")
-            item.copy(x=room.floor.x+x.toFloat(),z=room.floor.z+z.toFloat())
+            val v=entries[i].split(",")
+            val x=v.getOrNull(0)?.toFloatOrNull() ?: return
+            val z=v.getOrNull(1)?.toFloatOrNull() ?: return
+            val turns=((v.getOrNull(2)?.toFloatOrNull() ?: 0f)*2/PI).roundToInt()
+            HeldPiece(i,room.floor.x+x,room.floor.z+z,turns).landing(item)
         }
-        if(result.all { it.fitsInside(room.floor,result) }) { layout=result; message="已载入布局" }
+        val obstacles=result+room.furniture.filterNot { it in baseline }
+        if(result.indices.all { i->result[i]==baseline[i] || result[i].fitsInside(room.floor,obstacles) }) { layout=result; message="已载入布局" }
         else message="与本次扫描范围不符，无法载入"
     }
 }

@@ -7,9 +7,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.res.imageResource
-import com.hh.sweepscape.R
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.core.ecs.*
 import com.pico.spatial.core.ecs.anchor.AnchorTarget
@@ -28,7 +25,20 @@ private fun Entity.place(x:Float,y:Float,z:Float,pitch:Float=0f,yaw:Float=0f) {
 }
 
 private class Decor(val parent:Entity,val s:Session) {
-    val furniture=mutableMapOf<Area,Entity>()
+    val furniture=mutableListOf<Entity>()
+    val halo=Entity()
+    val aqua=UnlitMaterial.create().apply { setBaseColor(Color4(.22f,1f,.88f,1f)) }
+    val contour=UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+        setPolygonFillMode(PolygonFillMode.LINE)
+        setCullingMode(MaterialCullingMode.NONE)
+        setOpacity(.56f)
+    }
+    val surfaces=mutableListOf<MeshResource>()
+    fun close() {
+        shapes.values.forEach { it.close() }
+        surfaces.forEach { it.close() }
+        listOf(trim,wood,cloth,edge,shine,aqua,contour).forEach { it.close() }
+    }
     val trim=UnlitMaterial.create()
     val wood=UnlitMaterial.create()
     val cloth=UnlitMaterial.create()
@@ -44,17 +54,39 @@ private class Decor(val parent:Entity,val s:Session) {
 
     init {
         val floor=s.room.floor
-        s.baseline.forEach { item ->
+        parent.addChild(halo)
+        halo.enabled=false
+        for(a in listOf(-1f,1f)) for(b in listOf(-1f,1f)) {
+            for(y in listOf(0f,1f)) {
+                halo.block(a*.42f,y,b*.5f,.17f,.014f,.018f,aqua)
+                halo.block(a*.5f,y,b*.42f,.018f,.014f,.17f,aqua)
+                halo.block(a*.5f,if(y==0f) .065f else .935f,b*.5f,.019f,.13f,.019f,aqua)
+            }
+        }
+        s.baseline.forEachIndexed { number,item ->
             val root=Entity()
-            furniture[item.area]=root
+            furniture+=root
             parent.addChild(root)
-            val w=item.width; val h=(item.y-floor.y).coerceIn(.28f,1.4f); val d=item.depth
+            s.room.details[item]?.let { triangles->
+                runCatching { triangleMesh(triangles,"surface_$number") }.onSuccess { mesh->
+                    surfaces+=mesh
+                    root.addChild(ModelEntity(mesh,contour))
+                }.onFailure { android.util.Log.w("SweepScape","Furniture detail unavailable",it) }
+            }
+            val w=item.width; val top=(item.y-floor.y).coerceIn(.28f,1.4f); val d=item.depth
+            val chair=item.area==Area.CHAIR
+            val h=if(chair) min(.46f,top*.65f) else top
             val sofa=item.area==Area.SOFA
             for(side in listOf(-1,1)) for(end in listOf(-1,1))
                 root.block(w*.41f*side,h*.43f,d*.39f*end,.07f,h*.86f,.07f,wood)
             root.block(0f,h-.07f,0f,w,.12f,d,wood)
             root.block(0f,h-.045f,0f,w+.01f,.02f,d+.01f,trim)
-            if(!sofa) {
+            if(chair) {
+                root.block(0f,h+.01f,0f,w,.09f,d,cloth)
+                val back=(top-h).coerceIn(.22f,.58f)
+                root.block(0f,h+back*.5f,-d*.41f,w,back,.08f,edge)
+                root.block(0f,h+back-.055f,-d*.41f,w+.008f,.022f,.085f,shine)
+            } else if(!sofa) {
                 root.block(0f,h-.012f,0f,w-.03f,.021f,d-.03f,edge)
                 for(i in listOf(-1,1)) root.block(0f,h-.001f,i*d*.42f,w-.1f,.004f,.009f,shine)
             }
@@ -71,12 +103,26 @@ private class Decor(val parent:Entity,val s:Session) {
         }
     }
     fun arrange() {
-        val items=if(s.design) s.layout else s.room.furniture
-        items.forEach { item -> furniture[item.area]?.place(item.x,s.room.floor.y,item.z) }
+        val target=s.layout.getOrNull(s.gaze)
+        halo.enabled=s.compact && s.pick==null && target!=null
+        if(target!=null && halo.enabled) {
+            val h=(target.y-s.room.floor.y).coerceIn(.28f,1.4f)
+            val extra=when(target.area) { Area.SOFA -> .42f; Area.CHAIR -> .1f; else -> .04f }
+            halo.pose.setScaleVector(Vector3(target.width+.08f,h+extra,target.depth+.08f))
+            halo.place(target.x,s.room.floor.y+.024f,target.z)
+        }
+        s.layout.forEachIndexed { i,item ->
+            val held=s.pick?.takeIf { it.index==i }
+            val p=held?.landing(item) ?: item
+            val k=if(held==null) 1f else .5f
+            furniture[i].pose.setScaleVector(Vector3(k,k,k))
+            furniture[i].place(p.x,s.room.floor.y+if(held==null) 0f else .62f,p.z,0f,p.yaw*180/PI.toFloat())
+        }
     }
     fun style() {
         val p=s.realm.colors
         fun UnlitMaterial.tint(c:Color)=setBaseColor(Color4(c.red,c.green,c.blue,1f))
+        contour.tint(p.light)
         trim.tint(p.trim)
         wood.tint(p.ink)
         cloth.tint(p.horizon)
@@ -87,7 +133,9 @@ private class Decor(val parent:Entity,val s:Session) {
 }
 
 @Composable
-fun HomeStage(s:Session) {
+fun HomeStage(s:Session,full:Boolean=false) {
+    StageControls(s,full)
+    if(full!=s.design) return
     val activity=LocalActivity.current
     DisposableEffect(activity) {
         val dispatcher=activity?.onBackInvokedDispatcher
@@ -113,6 +161,8 @@ private fun RoomScene(s:Session) {
     val room=s.room
     val zones=remember { room.surfaces.filter { it.area.cleanable } }
     val panelsById=remember { mutableStateMapOf<String,Entity>() }
+    val focus=remember { DesignFocus() }
+    Eyes(s,focus)
     var sky by remember { mutableStateOf<Entity?>(null) }
     var decor by remember { mutableStateOf<Decor?>(null) }
     var camera by remember { mutableStateOf<Entity?>(null) }
@@ -120,14 +170,8 @@ private fun RoomScene(s:Session) {
     var sound by remember { mutableStateOf<Entity?>(null) }
     val chime=remember { runCatching { AudioResource.load("brush","asset://brush.wav") }.getOrNull() }
     DisposableEffect(chime) { onDispose { chime?.close() } }
-    val art=ImageBitmap.imageResource(R.drawable.mode_objects)
     SpatialView(attachments={
-        AttachmentPanel("brand") { LobbyHeader(s) }
-        AttachmentPanel("gear") { Gear(s) }
-        AttachmentPanel("actions") { LobbyActions(s) }
-        repeat(3) { i->AttachmentPanel("mode$i") { ModeCard(s,i,art) } }
-        AttachmentPanel("dock") { Dock(s) }
-        AttachmentPanel("deck") { Deck(s) }
+        AttachmentPanel("reopen") { Reopen(s) }
         AttachmentPanel("radar") { Radar(s) }
         AttachmentPanel("clock") { Timer(s) }
         zones.forEach { zone ->
@@ -140,34 +184,19 @@ private fun RoomScene(s:Session) {
             panelsById[id]=entity
             return entity
         }
-        val brand=panel("brand",1.006f,.133f,652,86)
-        brand.place(0f,1.94f,-1.66f)
-        content.addEntity(brand)
-        val gear=panel("gear",.10f,.10f,56,56)
-        gear.place(0f,.91f,-1.66f)
-        content.addEntity(gear)
-        val actions=panel("actions",.935f,.182f,606,118)
-        actions.place(0f,1.08f,-1.66f)
-        content.addEntity(actions)
-        repeat(3) { i->
-            val card=panel("mode$i",.484f,.558f,314,362)
-            card.place((i-1)*.514f,1.52f,if(i==1) -1.64f else -1.59f,0f,(1-i)*13f)
-            content.addEntity(card)
-        }
         val head=AnchorEntity(AnchorTarget.createCameraTarget())
         camera=head
         content.addEntity(head)
-        val radar=panel("radar",.32f,.36f,232,264)
-        radar.place(.74f,.54f,-1.38f)
+        val radar=panel("radar",.254f,.289f,232,264)
+        // Keep both corners within the binocular overlap, including the cropped cast view.
+        radar.place(.448f,.316f,-1.5f)
         head.addChild(radar)
-        val clock=panel("clock",.33f,.135f,240,98)
-        clock.place(-.74f,.64f,-1.38f)
+        val clock=panel("clock",.25f,.102f,240,98)
+        clock.place(-.414f,.375f,-1.5f)
         head.addChild(clock)
-        val dashboard=panel("deck",1.58f,1.08625f,1024,704)
-        dashboard.place(0f,1.42f,-1.64f)
-        content.addEntity(dashboard)
-        val dock=panel("dock",.994f,.164f,644,106)
-        content.addEntity(dock)
+        val reopen=panel("reopen",.32f,.1152f,200,72)
+        reopen.place(0f,-.36f,-1.4f)
+        head.addChild(reopen)
         val root=Entity()
         content.addEntity(root)
         decor=Decor(root,s)
@@ -188,31 +217,32 @@ private fun RoomScene(s:Session) {
             content.addEntity(layer)
         }
     }
-    // Hide the actual panel, since an empty transparent attachment can still occlude a sky texture.
-    LaunchedEffect(panelsById.size,s.page,s.compact,s.dialog,s.round,s.inLobby) {
-        val small=s.compact && s.dialog==null
-        panelsById["deck"]?.enabled=!small && !s.inLobby
-        for(id in listOf("brand","actions","gear","mode0","mode1","mode2")) panelsById[id]?.enabled=s.inLobby
-        panelsById["dock"]?.apply {
-            enabled=small
-            place(0f,if(s.page==Page.LOBBY) .98f else 1.9f,-1.64f)
-        }
+    LaunchedEffect(panelsById.size,s.page,s.round,s.visibleWindow) {
+        panelsById["reopen"]?.enabled=s.visibleWindow.isEmpty()
         panelsById["clock"]?.enabled=s.page==Page.PLAY || s.page==Page.ORGANIZE
         panelsById["radar"]?.enabled=s.page==Page.PLAY || s.design || s.page==Page.ORGANIZE
         for(zone in zones) panelsById[zone.area.name]?.enabled=
             s.page==Page.PLAY && s.round.masks.any { it.surface.area==zone.area }
     }
-    sky?.let { Panorama(s,it) }
+    sky?.let { EnvironmentModel(s,it); RoomPreview(s,it) }
+    stains?.let { Gauntlets(s,it); ScanView(s,it); if(s.design) Landing(s,it) }
     if(s.page==Page.ORGANIZE && s.compact) stains?.let { ReturnGuide(s,it) }
     if(s.page==Page.PLAY) stains?.let { Debris(s,it) }
+    DisposableEffect(decor) { val owned=decor; onDispose { owned?.close() } }
     LaunchedEffect(decor,s.realm,s.design) { decor?.style() }
-    LaunchedEffect(decor,s.layout,s.design) { decor?.arrange() }
+    LaunchedEffect(decor,s.layout,s.design,s.pick,s.gaze,s.compact) { decor?.arrange() }
     LaunchedEffect(camera) {
         while(true) {
-            delay(80)
+            delay(if(s.design || s.gripStage==GripStage.AIM) 32 else 80)
             camera?.let { head ->
                 val pos=head.convertPositionTo(Vector3.ZERO,null)
                 val forward=head.convertPositionTo(Vector3(0f,0f,-1f),null)
+                if(s.design) focus.sample(s,pos,forward-pos,false)
+                if(s.gripStage==GripStage.AIM) {
+                    val f=s.room.floor
+                    s.focus=f.ray(pos,forward-pos)?.let { f.world(it.x,it.z) }
+                    s.focusTime=android.os.SystemClock.elapsedRealtime()
+                }
                 s.user=Point(pos.x,pos.z)
                 s.heading=atan2(forward.x-pos.x,pos.z-forward.z)*180f/PI.toFloat()
             }

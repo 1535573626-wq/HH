@@ -4,6 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,7 +63,7 @@ fun Results(s:Session) {
         }
     }
     if(s.sortingResult) Label("已记录复扫确认的归位件数与整理用时",20,sub)
-    else if(s.practice) Label("${s.round.score} 分   ·   练习不计热量、经验或连续打扫天数",20,sub)
+    else if(s.practice && !s.usedGrip) Label("${s.round.score} 分   ·   练习不计热量、经验或连续打扫天数",20,sub)
     else Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(28.dp)) {
         var tick by remember { mutableFloatStateOf(0f) }
         LaunchedEffect(Unit) { while(true) { delay(66); tick+=.2f } }
@@ -86,7 +87,7 @@ fun Results(s:Session) {
         }
         Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
             Label("${s.round.score} 分    ·    活动 ${s.round.activeMs/1000} 秒    ≈ ${s.calorie} kcal",23,accent,true)
-            Label("约 %.1f m²    ·    肩部与前臂为可能参与部位示意".format(s.clearedArea),18,sub)
+            Label(if(s.usedGrip) "单手估算练习  ·  肩部与前臂为可能参与部位示意" else "约 %.1f m²    ·    肩部与前臂为可能参与部位示意".format(s.clearedArea),18,sub)
             Label("按 ${h.weight} kg 和 3 MET 粗估，未测心率或肌电。",17,sub)
         }
     }
@@ -115,7 +116,7 @@ fun History(s:Session) {
                 else -> Festival.entries.first { it.glove==g }.title
             }
             Column(Modifier.width(145.dp).clip(RoundedCornerShape(18.dp)).background(if(g==h.glove) Color(0xFF19534E) else tile)
-                .clickable(enabled=h.owns(g)) { s.equip(g) }.padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                .spatialHoverEffect().clickable(enabled=h.owns(g)) { s.equip(g) }.padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                 GloveBadge(g)
                 Label(if(g==h.glove) "✓ $lock" else lock,17,if(h.owns(g)) Color.White else sub)
             }
