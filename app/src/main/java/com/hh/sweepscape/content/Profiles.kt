@@ -25,7 +25,8 @@ data class Hero(
     val weight:Int=65, val xp:Int=0, val glove:Glove=Glove.MINT,
     val gifts:Set<String> = emptySet(), val welcomed:String="",
     val records:List<String> = emptyList(), val cleaned:Int=0, val sorted:Int=0,
-    val streak:Int=0, val lastDay:Long=-1, val recent:List<Long> = emptyList()
+    val streak:Int=0, val lastDay:Long=-1, val recent:List<Long> = emptyList(),
+    val activity:List<ActivityDay> = emptyList(), val weeklyMinutes:Int=30
 ) {
     val level get()=1+xp/100
     fun owns(g:Glove)=g.level in 1..level || g.name in gifts
@@ -50,11 +51,12 @@ class Profiles(private val prefs:SharedPreferences) {
         val k="hero.$i."
         fun text(key:String)=prefs.getString(k+key,"").orEmpty()
         fun number(key:String,default:Int=0)=prefs.getInt(k+key,default)
-        Hero(i,text("name"),number("face"),number("kg",65),number("xp"),
+        Hero(i,text("name"),number("face").coerceIn(0,3),number("kg",65).coerceIn(30,200),number("xp"),
             Glove.entries.find { it.name==text("glove") } ?: Glove.MINT,
             prefs.getStringSet(k+"gifts",emptySet()).orEmpty().toSet(),text("welcome"),
             text("records").lines().filter { it.isNotBlank() },number("cleaned"),number("sorted"),
-            number("streak"),prefs.getLong(k+"last",-1),text("recent").split(",").mapNotNull { it.toLongOrNull() })
+            number("streak"),prefs.getLong(k+"last",-1),text("recent").split(",").mapNotNull { it.toLongOrNull() },
+            text("activity").lines().mapNotNull(ActivityDay::read),number("goal",30).coerceIn(5,300))
     }
     fun save(h:Hero) {
         val k="hero.${h.id}."
@@ -73,6 +75,8 @@ class Profiles(private val prefs:SharedPreferences) {
             putInt(k+"streak",h.streak)
             putLong(k+"last",h.lastDay)
             putString(k+"recent",h.recent.joinToString(","))
+            putString(k+"activity",h.activity.joinToString("\n") { it.encode() })
+            putInt(k+"goal",h.weeklyMinutes)
         }
     }
 }

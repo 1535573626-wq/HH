@@ -15,6 +15,9 @@ import com.pico.spatial.core.math.*
 import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.platform.LengthUnit
 import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
+import com.pico.spatial.tracking.hmd.HMDPose
+import com.pico.spatial.tracking.hmd.HMDTrackingProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlin.math.*
 
@@ -22,6 +25,14 @@ private val Entity.pose get()=components[TransformComponent::class.java]!!
 private fun Entity.place(x:Float,y:Float,z:Float,pitch:Float=0f,yaw:Float=0f) {
     pose.setPosition(Vector3(x,y,z))
     pose.setEulerAngles(EulerAngles(pitch,yaw,0f))
+}
+
+// A camera anchor can be applied by the compositor after the ECS update.
+// Use a fresh tracking pose for floor gestures, the compass and gaze fallback.
+private class HeadSample {
+    var pose:HMDPose?=null
+    var time=0L
+    fun current()=pose?.takeIf { android.os.SystemClock.elapsedRealtime()-time in 0..220 }
 }
 
 private class Decor(val parent:Entity,val s:Session) {
@@ -38,16 +49,25 @@ private class Decor(val parent:Entity,val s:Session) {
     fun close() {
         shapes.values.forEach { it.close() }
         surfaces.forEach { it.close() }
-        listOf(trim,wood,cloth,edge,shine,aqua,contour).forEach { it.close() }
+        sphere.close()
+        listOf(trim,wood,cloth,edge,shine,aqua,contour,leafGreen,shade).forEach { it.close() }
     }
     val trim=UnlitMaterial.create()
-    val wood=UnlitMaterial.create()
-    val cloth=UnlitMaterial.create()
-    val edge=UnlitMaterial.create()
+    val wood=PhysicallyBasedMaterial.create().apply { setRoughness(.46f); setMetallic(.16f) }
+    val cloth=PhysicallyBasedMaterial.create().apply { setRoughness(.91f) }
+    val edge=PhysicallyBasedMaterial.create().apply { setRoughness(.62f) }
+    private val leafGreen=PhysicallyBasedMaterial.create().apply {
+        setBaseColor(Color4(.09f,.53f,.3f,1f)); setRoughness(.47f)
+    }
+    private val sphere=MeshResource.createSphere(.5f)
+    private val shade=UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+        setBaseColor(Color4(.03f,.02f,.09f,1f)); setOpacity(.17f)
+    }
+    private val shadows=mutableListOf<Entity>()
     val shine=UnlitMaterial.create()
     private val shapes=mutableMapOf<Vector3,MeshResource>()
 
-    private fun Entity.block(x:Float,y:Float,z:Float,w:Float,h:Float,d:Float,m:UnlitMaterial) {
+    private fun Entity.block(x:Float,y:Float,z:Float,w:Float,h:Float,d:Float,m:Material) {
         val size=Vector3(w,h,d)
         val mesh=shapes.getOrPut(size) { MeshResource.createBox(size,minOf(w,h,d)*.16f) }
         addChild(ModelEntity(mesh,m).apply { place(x,y,z) })
@@ -78,11 +98,24 @@ private class Decor(val parent:Entity,val s:Session) {
                 }.onFailure { android.util.Log.w("SweepScape","Furniture detail unavailable",it) }
             }
             val w=item.width; val top=(item.y-floor.y).coerceIn(.28f,1.4f); val d=item.depth
+            val shadow=Entity()
+            shadows+=shadow
+            root.addChild(shadow)
+            for(k in listOf(1.28f,1.04f)) shadow.addChild(ModelEntity(sphere,shade).apply {
+                pose.setScaleVector(Vector3(w*k,.003f,d*k))
+                place(0f,if(k>1.1f) .006f else .010f,0f)
+            })
             if(item.area==Area.BED) {
                 root.block(0f,top*.31f,0f,w,top*.62f,d,wood)
                 root.block(0f,top*.72f,0f,w,.25f*top,d,cloth)
                 root.block(0f,top*.85f,d*.15f,w,.24f*top,d*.68f,edge)
-                root.block(0f,top*.97f,-d*.1f,w,.012f,d*.045f,trim)
+                root.block(0f,top*.98f,-d*.14f,w,.018f,d*.08f,cloth)
+                root.block(0f,top*.99f,d*.315f,w+.012f,.032f,d*.18f,trim)
+                for(i in listOf(-1,1)) {
+                    root.block(0f,top*.99f+.018f,d*(.315f+i*.058f),w,.005f,.012f,shine)
+                    root.block(i*w*.44f,top*.974f,d*.055f,.008f,.008f,d*.32f,cloth)
+                }
+                root.block(0f,top*.52f,d*.50f,w*.96f,.018f,.006f,trim)
                 for(sign in listOf(-1,1)) root.block(w*.235f*sign,top*.93f,-d*.34f,w*.42f,top*.15f,d*.22f,cloth)
                 return@forEachIndexed
             }
@@ -101,10 +134,9 @@ private class Decor(val parent:Entity,val s:Session) {
                 root.block(0f,top*.56f,0f,.028f,top*.5f,.028f,wood)
                 for(j in 0..6) {
                     val a=j*2.4f
-                    val leaf=Vector3(w*.28f,top*.2f,d*.29f)
-                    val shape=shapes.getOrPut(leaf) { MeshResource.createBox(leaf,minOf(leaf.x,leaf.y,leaf.z)*.45f) }
-                    root.addChild(ModelEntity(shape,if(j%2==0) cloth else edge).apply {
-                        place(w*.24f*sin(a),top*(.5f+j*.064f),d*.24f*cos(a),-28f,j*137.5f)
+                    root.addChild(ModelEntity(sphere,if(j%2==0) leafGreen else cloth).apply {
+                        pose.setScaleVector(Vector3(w*.29f,top*.36f,d*.12f))
+                        place(w*.22f*sin(a),top*(.5f+j*.062f),d*.22f*cos(a),47f,j*137.5f)
                     })
                 }
                 return@forEachIndexed
@@ -150,6 +182,7 @@ private class Decor(val parent:Entity,val s:Session) {
         }
         s.layout.forEachIndexed { i,item ->
             val held=s.pick?.takeIf { it.index==i }
+            shadows[i].enabled=held==null
             val p=held?.landing(item) ?: item
             val k=if(held==null) 1f else .5f
             furniture[i].pose.setScaleVector(Vector3(k,k,k))
@@ -159,6 +192,11 @@ private class Decor(val parent:Entity,val s:Session) {
     fun style() {
         val p=s.realm.colors
         fun UnlitMaterial.tint(c:Color)=setBaseColor(Color4(c.red,c.green,c.blue,1f))
+        fun PhysicallyBasedMaterial.tint(c:Color) {
+            setBaseColor(Color4(c.red,c.green,c.blue,1f))
+            setEmissiveColor(Color4(.32f*c.red,.32f*c.green,.32f*c.blue,1f))
+        }
+        leafGreen.tint(Color(0xFF21875E))
         contour.tint(p.light)
         trim.tint(p.trim)
         wood.tint(p.ink)
@@ -170,9 +208,9 @@ private class Decor(val parent:Entity,val s:Session) {
 }
 
 @Composable
-fun HomeStage(s:Session,full:Boolean=false) {
-    StageControls(s,full)
-    if(full!=s.design) return
+fun HomeStage(s:Session,full:Boolean=false,mixed:Boolean=false) {
+    StageControls(s,full,mixed)
+    if(full!=s.design || mixed!=s.mixed) return
     val activity=LocalActivity.current
     DisposableEffect(activity) {
         val dispatcher=activity?.onBackInvokedDispatcher
@@ -211,8 +249,13 @@ private fun RoomScene(s:Session) {
         AttachmentPanel("reopen") { Reopen(s) }
         AttachmentPanel("radar") { Radar(s) }
         AttachmentPanel("clock") { Timer(s) }
+        AttachmentPanel("body") {
+            Box(Modifier.size(318.dp,356.dp)) {
+                if(s.page==Page.RESULT && s.recapBody && s.dialog==null) BodyMap(s)
+            }
+        }
         zones.forEach { zone ->
-            AttachmentPanel(zone.area.name) { Field(s,zone.area,Modifier.size(760.dp)) }
+            AttachmentPanel(zone.area.name) { Field(s,zone.area,Modifier.size(if(zone.area==Area.FLOOR) 1024.dp else 864.dp)) }
         }
     }) { content,panels ->
         fun panel(id:String,w:Float,h:Float,dpW:Int,dpH:Int):Entity {
@@ -226,14 +269,17 @@ private fun RoomScene(s:Session) {
         content.addEntity(head)
         val radar=panel("radar",.254f,.289f,232,264)
         // Keep both corners within the binocular overlap, including the cropped cast view.
-        radar.place(.448f,.316f,-1.5f)
+        radar.place(.565f,.357f,-1.5f)
         head.addChild(radar)
         val clock=panel("clock",.25f,.102f,240,98)
-        clock.place(-.414f,.375f,-1.5f)
+        clock.place(-.557f,.421f,-1.5f)
         head.addChild(clock)
         val reopen=panel("reopen",.32f,.1152f,200,72)
         reopen.place(0f,-.36f,-1.4f)
         head.addChild(reopen)
+        val recap=panel("body",.42f,.47f,318,356)
+        recap.enabled=false
+        content.addEntity(recap)
         val root=Entity()
         content.addEntity(root)
         decor=Decor(root,s)
@@ -248,7 +294,8 @@ private fun RoomScene(s:Session) {
         content.addEntity(backdrop)
         sky=backdrop
         zones.forEach { zone ->
-            val layer=panel(zone.area.name,zone.width,zone.depth,760,760)
+            val resolution=if(zone.area==Area.FLOOR) 1024 else 864
+            val layer=panel(zone.area.name,zone.width,zone.depth,resolution,resolution)
             if(zone.area.upright) layer.place(zone.x+.018f*sin(zone.yaw),zone.y,zone.z+.018f*cos(zone.yaw),0f,zone.yaw*180f/PI.toFloat())
             else layer.place(zone.x,zone.y+.014f,zone.z,-90f)
             content.addEntity(layer)
@@ -269,12 +316,38 @@ private fun RoomScene(s:Session) {
     DisposableEffect(decor) { val owned=decor; onDispose { owned?.close() } }
     LaunchedEffect(decor,s.realm,s.design) { decor?.style() }
     LaunchedEffect(decor,s.layout,s.design,s.pick,s.gaze,s.compact,s.selected) { decor?.arrange() }
+    val sample=remember { HeadSample() }
+    LaunchedEffect(camera) {
+        if(camera==null) return@LaunchedEffect
+        val provider=HMDTrackingProvider()
+        try {
+            provider.start()
+            provider.dataFlow.collect { data ->
+                sample.pose=data.hmdPose
+                sample.time=android.os.SystemClock.elapsedRealtime()
+            }
+        } catch(e:CancellationException) { throw e }
+        catch(e:Exception) { android.util.Log.w("SweepScape","Using camera anchor for head pose",e) }
+        finally { sample.pose=null; runCatching { provider.stop() } }
+    }
     LaunchedEffect(camera) {
         while(true) {
             delay(if(s.design || s.gripStage==GripStage.AIM) 32 else 80)
             camera?.let { head ->
-                val pos=head.convertPositionTo(Vector3.ZERO,null)
-                val forward=head.convertPositionTo(Vector3(0f,0f,-1f),null)
+                val pose=sample.current()
+                val pos=pose?.position ?: head.convertPositionTo(Vector3.ZERO,null)
+                val local=Vector3(0f,0f,-1f)
+                val forward=if(pose!=null) pos+pose.rotation.rotateVector(local) else head.convertPositionTo(local,null)
+                panelsById["body"]?.let { body ->
+                    val dir=forward-pos
+                    val pitch=asin(dir.y.coerceIn(-1f,1f))
+                    val lookingDown=s.page==Page.RESULT && s.recapBody && s.dialog==null && pitch<-.48f
+                    if(body.enabled!=lookingDown) body.enabled=lookingDown
+                    if(lookingDown) {
+                        val a=atan2(dir.x,-dir.z)
+                        body.place(pos.x+.68f*sin(a),pos.y-.72f,pos.z-.68f*cos(a),-46f,-a*180f/PI.toFloat())
+                    }
+                }
                 if(s.design) focus.sample(s,pos,forward-pos,false)
                 if(s.gripStage==GripStage.AIM) {
                     val f=s.room.floor
@@ -282,6 +355,9 @@ private fun RoomScene(s:Session) {
                     s.focusTime=android.os.SystemClock.elapsedRealtime()
                 }
                 s.user=Point(pos.x,pos.z)
+                if(s.page==Page.ORGANIZE) s.guide.sample(
+                    s.user.takeIf { s.compact && s.coverage in 1..50 && s.dialog==null && !s.paused },
+                    android.os.SystemClock.elapsedRealtime())
                 s.heading=atan2(forward.x-pos.x,pos.z-forward.z)*180f/PI.toFloat()
             }
         }

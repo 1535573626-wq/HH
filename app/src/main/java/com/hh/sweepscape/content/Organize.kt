@@ -130,7 +130,10 @@ fun Organize(s:Session) {
                     Label("留下家的理想布局",30,Color.White,true)
                     Label(if(plan.items.isEmpty()) "没识别到家具，可以补标或重新扫描。" else "核对地图，确认现在是你想保留的布局。",19,sub)
                     Label("未发现明显离排椅子。可在设计中指定整理目标。",18,sub)
-                    if(plan.items.isNotEmpty()) Chip("保存理想房间",true) { s.saveIdeal() }
+                    Strip {
+                        if(plan.items.isNotEmpty()) Chip("保存理想房间",true) { s.saveIdeal() }
+                        if(s.simulatedDevice) Chip("演练归位") { a.sample(s.room) }
+                    }
                 }
                 !a.confirmed -> {
                     Label(if(a.fits) "核对房间朝向" else "房间尺寸不一致",28,Color.White,true)
@@ -164,7 +167,7 @@ fun Organize(s:Session) {
                             if(comparison.changes.size>1) Chip("下一处") { a.index=(a.index+1)%comparison.changes.size }
                         }
                     }
-                    if(a.restored>0 && !a.example) Chip("完成整理",true) { s.finishSorting() }
+                    if(a.restored>0) Chip("完成整理",true) { s.finishSorting() }
                 }
             }
             if(a.annotation==null) {

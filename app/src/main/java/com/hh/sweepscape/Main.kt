@@ -15,6 +15,9 @@ fun mainApp(scope:SpatialAppScope) = with(scope) {
         val s=remember { current.value ?: Session(context.getSharedPreferences("sweep",0)).also { current.value=it } }
         PicoTheme { HomeStage(s) }
     }
+    Stage(id=WORK_STAGE) {
+        current.value?.let { PicoTheme { HomeStage(it,mixed=true) } }
+    }
     Stage(id=DESIGN_STAGE) {
         current.value?.let { PicoTheme { HomeStage(it,true) } }
     }

@@ -115,7 +115,9 @@ fun compareRoom(ideal:Blueprint,current:Blueprint):Comparison {
 }
 
 class IdealStore(private val prefs:SharedPreferences) {
-    private fun key(id:Int)="hero.$id.ideal.v1"
+    var slot=0
+        set(value) { require(value in 0..2); field=value }
+    private fun key(id:Int)="hero.$id.ideal.v1"+if(slot==0) "" else ".${slot+1}"
     fun save(id:Int,plan:Blueprint) {
         fun array(items:List<Footprint>)=JSONArray().apply {
             items.forEach { put(JSONArray(listOf(it.area.name,it.x,it.z,it.w,it.d,it.h))) }
@@ -169,7 +171,8 @@ class RoomComparison(private val store:IdealStore) {
     var marks by mutableStateOf(emptyList<Footprint>())
         private set
 
-    fun begin(id:Int) {
+    fun begin(id:Int,slot:Int=0) {
+        store.slot=slot
         ideal=store.load(id)
         current=null
         example=false
@@ -190,9 +193,22 @@ class RoomComparison(private val store:IdealStore) {
         resetProgress()
         example=true
         val base=Blueprint.capture(room)
-        val chair=Footprint(Area.CHAIR,-.12f,-1.27f,.59f,.59f,.88f)
-        ideal=base.copy(items=listOf(chair)+base.items)
-        receive(base.copy(items=listOf(chair.copy(x=.62f,z=1.16f))+base.items))
+        inferred=false
+        // Find two free footprints in this scan so the rehearsal can show
+        // an actual destination even in a room containing a bed or table.
+        val f=room.origin
+        val seats=buildList {
+            for(z in -4..4) for(x in -4..4) {
+                val seat=Footprint(Area.CHAIR,x*f.width/10,z*f.depth/10,.56f,.56f,.88f)
+                if(seat.surface(f).fitsInside(f,room.furniture)) add(seat)
+            }
+        }
+        val target=seats.minByOrNull { it.center.distance(Point(-.6f,-.7f)) }
+            ?: Footprint(Area.CHAIR,0f,0f,.56f,.56f,.88f)
+        val moved=seats.filter { it.center.distance(target.center)>.8f }
+            .minByOrNull { it.center.distance(Point(.5f,.83f)) } ?: target.copy(z=target.z+.9f)
+        ideal=base.copy(items=listOf(target)+base.items)
+        receive(base.copy(items=listOf(moved)+base.items))
         confirm()
     }
     fun inspect(room:Room) {

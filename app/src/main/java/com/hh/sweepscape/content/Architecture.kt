@@ -10,6 +10,8 @@ import kotlin.random.Random
 
 // Batches of world-space triangles. No panorama, camera images or texture maps.
 // One mesh per finish rather than one entity per window, tree or plank.
+private const val PLANET=0x339EC4
+
 class Architecture {
     val parts=linkedMapOf<Int,MutableList<Vertex>>()
     private fun tri(c:Int,a:Vertex,b:Vertex,d:Vertex) {
@@ -44,7 +46,7 @@ class Architecture {
                 j<n/3 -> .76f
                 else -> 1f
             }
-            quad(c.tone(shade),point(i,j),point(i,j+1),point(i+1,j+1),point(i+1,j))
+            quad(if(c==PLANET) c else c.tone(shade),point(i,j),point(i,j+1),point(i+1,j+1),point(i+1,j))
         }
     }
     fun ring(c:Int,x:Float,y:Float,z:Float,r:Float,width:Float,tilt:Float=0f) {
@@ -156,8 +158,20 @@ fun architecture(theme:Realm,f:Surface):Architecture=Architecture().apply {
         ring(light,0f,2.99f,0f,1.29f,.016f)
     }
     if(station) {
-        globe(0x339EC4,-.52f*r,1.1f,-r*2.4f,r*.58f,r*.58f,r*.58f,40)
-        ring(0xAACDEE,-.52f*r,1.1f,-r*2.4f,r*.7f,r*.11f,.36f)
+        // A layered orbital horizon and visible docking hardware.
+        globe(PLANET,-.52f*r,1.1f,-r*2.4f,r*.58f,r*.58f,r*.58f,96)
+        for(j in -3..3) {
+            val x=w*j*.29f
+            box(0x344C63,x,.37f,-d+.09f,w*.26f,.65f,.28f)
+            box(0x81A7BB,x,.67f,-d+.11f,w*.26f,.06f,.35f)
+            for(i in -2..2) box(if(i==0) light else 0x132737,x+i*.053f,.39f,-d+.241f,.025f,.25f,.015f)
+        }
+        for(i in -3..3) {
+            box(0x344C63,0f,3.012f,d*i*.31f,w*2,.09f,.095f)
+            box(0xD7F4FF,0f,2.956f,d*i*.31f,w*.58f,.019f,.05f)
+        }
+        for(i in 0..10) ring(if(i%3==0) 0x6688B1 else 0xC8D9E8,-.52f*r,1.1f,
+            -r*2.4f,r*(.68f+i*.014f),r*(if(i==6) .002f else .012f),.36f)
         ring(0x78B3D0,-.52f*r,1.1f,-r*2.4f,r*.85f,r*.02f,.36f)
         repeat(245) {
             val a=random.nextFloat()*6.2832f
@@ -193,7 +207,20 @@ fun architecture(theme:Realm,f:Surface):Architecture=Architecture().apply {
     }
 }
 
-fun triangleMesh(vertices:List<Vertex>,name:String):MeshResource {
+// Banded atmosphere with a sunward highlight. All colours are computed
+// on the sphere itself, so the horizon has parallax through the windows.
+private fun atmosphere(p:Vertex,r:Float):Color4 {
+    val x=(p.x+.52f*r)/(.58f*r)
+    val y=(p.y-1.1f)/(.58f*r)
+    val z=(p.z+2.4f*r)/(.58f*r)
+    val sun=(.48f-.49f*x+.5f*y+.32f*z).coerceIn(.07f,1f)
+    val u=y+.045f*sin(7*x+3*z)+.012f*cos(13*z+19*y)
+    val gas=.63f+.22f*sin(18*u)+.11f*sin(57*u)+.04f*sin(106*u)
+    val rim=(1f-max(0f,z*.98f+x*.2f)).pow(4)
+    return Color4(.05f+.21f*sun*gas+.18f*rim,.09f+.58f*sun*gas+.24f*rim,.2f+.71f*sun*gas+.19f*rim,1f)
+}
+
+fun triangleMesh(vertices:List<Vertex>,name:String,colors:List<Color4>?=null):MeshResource {
     require(vertices.size in 3..65535 && vertices.size%3==0)
     // Supply every attribute sampled by UnlitMaterial. A position-only stream
     // can expose unrelated vertex memory as tint on the 6.2 emulator.
@@ -212,16 +239,16 @@ fun triangleMesh(vertices:List<Vertex>,name:String):MeshResource {
         repeat(3) { normals.add(normal) }
     }
     return MeshResource.createWithMeshModel(MeshModel(positions,positions.indices.toList(),
-        normals=normals,uv0=List(vertices.size) { uv },colors=List(vertices.size) { white }),name=name)
+        normals=normals,uv0=List(vertices.size) { uv },colors=colors ?: List(vertices.size) { white }),name=name)
 }
 
 @Composable
 fun EnvironmentModel(s:Session,parent:Entity) {
     val theme=s.realm
     val f=s.room.floor
-    if(s.coverage==0 || s.scanning) return
+    if(s.coverage==0 || s.scanning || (s.mixed && s.page in listOf(Page.STATS,Page.RESULT))) return
     val working=s.coverage<=50 && s.page in listOf(Page.PLAY,Page.ORGANIZE)
-    LaunchedEffect(parent,theme,working) {
+    LaunchedEffect(parent,theme,working,s.lighting,s.themeFade) {
         val shapes=mutableListOf<MeshResource>()
         val paints=mutableListOf<UnlitMaterial>()
         val root=Entity()
@@ -229,17 +256,31 @@ fun EnvironmentModel(s:Session,parent:Entity) {
         try {
             root.components[TransformComponent::class.java]!!.setPosition(Vector3(f.x,f.y,f.z))
             val scene=withContext(Dispatchers.Default) { if(working) overhead(theme,f) else architecture(theme,f) }
+            val colors=mutableListOf<Int>()
+            root.enabled=false
             for((color,points) in scene.parts) {
                 val material=UnlitMaterial.create()
                 paints+=material
                 material.setCullingMode(MaterialCullingMode.NONE)
-                material.setBaseColor(Color4((color shr 16)/255f,((color shr 8) and 255)/255f,(color and 255)/255f,1f))
+                colors+=if(color==PLANET) 0xffffff else color
                 for(chunk in points.chunked(60000)) {
-                    val mesh=triangleMesh(chunk,"hero_${theme.name}_${shapes.size}")
+                    val r=hypot(max(2.35f,f.width*.5f+.16f),max(2.35f,f.depth*.5f+.16f))
+                    val tint=if(color==PLANET) chunk.map { atmosphere(it,r) } else null
+                    val mesh=triangleMesh(chunk,"hero_${theme.name}_${shapes.size}",tint)
                     shapes+=mesh
                     root.addChild(ModelEntity(mesh,material))
                 }
                 yield()
+            }
+            // Reveal only complete geometry. Animate light, never room scale or floor position.
+            for(step in (if(s.themeFade) 0 else 10)..10) {
+                val t=(.58f+.42f*sin(step*.15708f))*s.lighting*.01f
+                paints.forEachIndexed { i,m ->
+                    val c=colors[i]
+                    m.setBaseColor(Color4((c shr 16)*t/255f,((c shr 8) and 255)*t/255f,(c and 255)*t/255f,1f))
+                }
+                if(!root.enabled) root.enabled=true
+                delay(26)
             }
             awaitCancellation()
         } catch(e:CancellationException) { throw e }

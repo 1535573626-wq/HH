@@ -329,7 +329,7 @@ fun Tracking(session: Session) {
                 }
                 session.latest=sample
                 session.poseTime=now
-                if(!session.useTracker && pose!=null && grip.get() && session.playing && !session.preview && !session.holding) {
+                if(!session.useTracker && !session.cloth && pose!=null && grip.get() && session.playing && !session.preview && !session.holding) {
                     val s=session.mask.surface
                     val p=pose.position
                     val tool=session.tool
@@ -355,6 +355,7 @@ fun Tracking(session: Session) {
         try {
             hands.start()
             var start: Float?=null
+            var swipeBegin=0L
             var switched=false
             var pickupReady=false
             var from=Vector3.ZERO
@@ -377,17 +378,27 @@ fun Tracking(session: Session) {
                         SystemClock.elapsedRealtime())
                     return@collect
                 }
-                if(left==null || !left.isReady || left.pinchValue<.55f) { start=null; switched=false }
-                else if(left.pinchValue>.82f && !switched && !session.design) {
+                if(left==null || !left.isReady || left.pinchValue<.55f || session.design || !session.themeSwipe) {
+                    start=null; switched=false
+                } else if(left.pinchValue>.82f && !switched) {
                     val x=left.pinchPose.position.x
-                    if(start==null) start=x
-                    if(x-start!!>.12f) { session.nextTheme(); switched=true }
+                    val stamp=SystemClock.elapsedRealtime()
+                    if(start==null) { start=x; swipeBegin=stamp }
+                    val duration=stamp-swipeBegin
+                    if(duration>950) switched=true
+                    else if(duration>=100 && x-start!!>.12f) { session.nextTheme(); switched=true }
                 }
                 val right=data.rightPinch
                 val aim=data.rightAim
                 val now=SystemClock.elapsedRealtime()
                 session.handReady=aim?.isReady==true
-                if(!session.useTracker && session.playing && session.coverage in 1..50 && session.compact && session.tool==null && !session.preview) {
+                if(session.cloth && session.playing && session.compact && session.coverage in 1..50) {
+                    val palm=data.right?.gripPose()?.takeIf { !it.bent }
+                    val uv=session.clothFilter.sample(session.mask.surface,palm?.let { Vertex(it.x,it.y,it.z) },now)
+                    if(uv==null) session.lift() else session.sweep(uv,physical=true)
+                    return@collect
+                }
+                if(!session.cloth && !session.useTracker && session.playing && session.coverage in 1..50 && session.compact && session.tool==null && !session.preview) {
                     val ray=aim?.takeIf { it.isReady }?.aimPose
                     val uv=ray?.let { session.mask.surface.ray(it.position,it.rotation.rotateVector(Vector3(0f,0f,-1f))) }
                     if(right==null || !right.isReady || uv==null || now-lastSample>200) {

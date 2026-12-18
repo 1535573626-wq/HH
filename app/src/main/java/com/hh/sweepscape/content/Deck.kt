@@ -2,6 +2,7 @@ package com.hh.sweepscape.content
 
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.*
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,10 +31,19 @@ fun Label(name:String,sz:Int=19,c:Color=Color.White,strong:Boolean=false) {
 }
 @Composable
 fun Chip(name:String,on:Boolean=false,action:()->Unit) {
-    val shape=RoundedCornerShape(18.dp,18.dp,18.dp,6.dp)
-    Box(Modifier.clip(shape).background(Brush.linearGradient(if(on) listOf(accent,Color(0xFF8BFFCC))
-        else listOf(tile,Color(0xFF192143))))
-        .border(1.dp,if(on) Color.White.copy(.65f) else accent.copy(.34f),shape).spatialHoverEffect().clickable(onClick=action).padding(horizontal=16.dp,vertical=11.dp),contentAlignment=Alignment.Center) {
+    val shape=RoundedCornerShape(26.dp)
+    val source=remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val pressed by source.collectIsPressedAsState()
+    val edge=if(hovered) Color.White else if(on) Color(0xFF9BFFEE) else Color(0xFF516586)
+    val top=if(on) Color(0xFFA4FFDC) else if(hovered) Color(0xFF366596) else Color(0xFF2C4368)
+    val bottom=if(on) accent else if(hovered) Color(0xFF223E70) else Color(0xFF131F39)
+    Box(Modifier.hoverable(source).spatialHoverEffect().clip(shape)
+        .background(if(on) Color(0xFF239EAA) else Color(0xFF080F20))
+        .clickable(interactionSource=source,indication=null,onClick=action)
+        .padding(top=if(pressed) 3.dp else 0.dp,bottom=if(pressed) 0.dp else 3.dp)
+        .clip(shape).background(Brush.verticalGradient(listOf(top,bottom)))
+        .border(if(hovered) 2.dp else 1.dp,edge,shape).padding(horizontal=16.dp,vertical=10.dp),contentAlignment=Alignment.Center) {
         Label(name,19,if(on) ink else Color.White,on)
     }
 }
@@ -199,9 +209,9 @@ private fun Setup(s:Session) {
 private fun Design(s:Session) {
     Strip {
         Chip(s.realm.title+"  ›",true) { s.nextTheme() }
-        Label("沉浸 100%",17,accent,true)
-        if(!s.tracked) Chip("开启手势") { s.request=HAND }
-        Chip("双手试摆",true) { s.compact=true }
+        Label("100%",17,accent,true)
+        if(s.room.shell!=null) Chip(if(s.shellVisible) "主题窗景" else "扫描墙面",s.shellVisible) { s.toggleShell() }
+        Chip("试摆",true) { s.compact=true }
     }
     if(s.layout.isEmpty()) Label("未识别到可试摆的家具",20)
     else {
@@ -225,9 +235,10 @@ private fun Design(s:Session) {
         }
         Label("看向家具，右捏提起，左捏转向，松右手放下",19,sub)
         Strip {
+            Chip(s.planTitle+"  ›") { s.nextPlan() }
             Chip("保存方案",true) { s.save() }
             Chip("载入") { s.restore() }
-            if(s.canSetTarget) Chip("设为整理目标") { s.dialog=Dialog.REPLACE_IDEAL }
+            if(s.canSetTarget) Chip("整理目标") { s.dialog=Dialog.REPLACE_IDEAL }
             Chip("还原") { s.layout=s.baseline; s.message="已恢复初始布局" }
         }
     }
@@ -268,13 +279,23 @@ private fun Scan(s:Session) {
 
 @Composable
 private fun Settings(s:Session) {
-    Chip("重新扫描房间",true) { s.askScan() }
+    Strip {
+        for(i in 0..2) Chip("房间 ${i+1}",i==s.roomSlot) { s.selectRoom(i) }
+        Chip("重新扫描房间",true) { s.askScan() }
+    }
+    Strip {
+        Chip("光效过渡",s.themeFade) { s.toggleEffects("fade") }
+        Chip("换景手势",s.themeSwipe) { s.toggleEffects("swipe") }
+        Chip("低头回顾",s.recapBody) { s.toggleEffects("recapBody") }
+        Chip("收工音效",s.recapSound) { s.toggleEffects("recapSound") }
+    }
+    Chip(if(s.fullFloor) "作业视野 · 全地面透视" else "作业视野 · 旋钮调节",s.fullFloor) { s.toggleFloor() }
     Chip("切换角色") { s.changePage(Page.ROLES) }
     Chip(if(s.showGlove) "隐藏手套光甲" else "显示手套光甲",s.showGlove) { s.toggleGlove() }
     Chip(if(s.tracked) "关闭手势" else "启用手势",s.tracked) {
         if(s.tracked) { s.tracked=false; s.message="" } else s.request=HAND
     }
-    Label("大厅左手捏合向右拉动换景，头显旋钮调节沉浸度，设计锁定全景。",18,sub)
+    Label("全地面透视在清洁和整理中保留完整地面，旋钮调节可切换沉浸度。",18,sub)
     Label("清洁与整理前请调低沉浸度。角色资料只保存在这台设备上。",18,sub)
 }
 
@@ -319,7 +340,8 @@ private fun Modal(s:Session) {
                 }
             }
             Dialog.ENCOURAGE -> {
-                Brand(70)
+                Avatar(s.hero.face,120)
+                Label(if(s.earned>0) "Lv. ${s.hero.level}    +${s.earned} XP" else "今天也迈出了一步",24,accent,true)
                 Text(s.encouragement,color=Color.White,fontSize=24.sp,fontWeight=FontWeight.Bold)
                 Chip("回到大厅",true) { s.back() }
             }
@@ -359,6 +381,8 @@ fun Dock(s:Session) {
                 },18,accent,true)
             } else if(s.page==Page.PLAY && (s.coverage>50 || s.coverage==0)) {
                 Label(if(s.coverage==0) "纯透视中，右旋少许以显示污渍" else "清洁已暂停，请左旋至 50% 以下",18,accent,true)
+            } else if(s.playing && s.cloth) {
+                Label("右手掌心靠近已扫描表面，抬起即停。先确认表面安全。",17,accent)
             } else if(s.playing && s.useTracker) {
                 Label(s.trackerHint,18,accent,true)
             } else if(s.playing && s.holding) {
@@ -385,14 +409,18 @@ fun Dock(s:Session) {
                 }
             }
             Strip {
-                Chip(if(s.design) "布局" else if(s.page==Page.ORGANIZE) "返回对比" else "展开控制台") { s.grip(false); s.compact=false }
+                Chip(if(s.design) "布局" else if(s.page==Page.ORGANIZE) "返回对比" else "展开控制台") { s.grip(false); if(s.cloth) s.enableCloth(false); s.compact=false }
                 if(s.page==Page.PLAY && s.useTracker) {
                     if(s.playing) Chip("贴地校准",true) { s.calibrateTracker() }
                     Chip("转练习") { s.useTracker=false; s.lift(); s.assisted=true }
                 } else if(s.page==Page.PLAY && !s.simulatedDevice && s.tool==null && !s.tracked)
                     Chip(if(s.request==HAND) "等待授权" else "开启徒手清扫",true) { s.request=HAND }
-                if(!s.useTracker && s.playing && s.tracked && s.tool==null && s.mask.surface.area==Area.FLOOR)
+                if(s.playing && !s.simulatedDevice && s.mask.surface.area!=Area.FLOOR && s.tracked)
+                    Chip(if(s.cloth) "切回练习" else "贴面擦拭",s.cloth) { s.enableCloth(!s.cloth) }
+                if(!s.useTracker && s.playing && s.tracked && s.tool==null && s.mask.surface.area==Area.FLOOR && !s.simulatedDevice)
                     Chip(if(s.holding) "徒手练习" else "单手工具",!s.holding) { s.grip(!s.holding) }
+                if(!s.useTracker && s.playing && s.simulatedDevice && !s.preview && s.mask.surface.area==Area.FLOOR)
+                    Chip("试扫一条") { s.singlePass=true; s.preview=true }
                 if(!s.useTracker && s.page==Page.PLAY && s.simulatedDevice) Chip(if(s.preview) "停止演示" else "自动演示") {
                     if(s.paused) s.pause()
                     s.lift()
@@ -449,6 +477,8 @@ fun Deck(s:Session) {
             return@Box
         }
         if(s.dialog!=null) Modal(s)
+        else if(s.page==Page.RESULT) Results(s)
+        else if(s.page==Page.STATS) History(s)
         else if(s.page==Page.LOBBY) {
             if(s.environments) Environment(s)
         } else if(!s.compact) {
@@ -457,8 +487,7 @@ fun Deck(s:Session) {
             Column(Modifier.fillMaxWidth().height(622.dp).then(panel).padding(34.dp),
                 verticalArrangement=Arrangement.SpaceBetween,horizontalAlignment=Alignment.CenterHorizontally) {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-                    if(s.page==Page.RESULT) Strip { Brand(36); Label("House Hero",23,Color.White,true) }
-                    else Chip(if(s.request.isEmpty()) "‹  返回" else "取消") { s.back() }
+                    Chip(if(s.request.isEmpty()) "‹  返回" else "取消") { s.back() }
                     when(s.page) {
                         Page.STATS -> OpenWindow(false)
                         Page.DESIGN,Page.PLAY,Page.SETUP,Page.ORGANIZE -> OpenWindow(true)
@@ -471,9 +500,9 @@ fun Deck(s:Session) {
                     Page.CREATE -> Create(s)
                     Page.SCAN -> Scan(s)
                     Page.SETTINGS -> Settings(s)
-                    Page.STATS -> History(s)
+                    Page.STATS -> Unit
                     Page.PLAY,Page.SETUP,Page.DESIGN -> Studio(s)
-                    Page.RESULT -> Results(s)
+                    Page.RESULT -> Unit
                     Page.ORGANIZE -> Organize(s)
                     Page.LOBBY -> Unit
                 }
@@ -487,6 +516,23 @@ fun Deck(s:Session) {
 fun Demo(s:Session) {
     LaunchedEffect(s.preview,s.round) {
         if(!s.preview) return@LaunchedEffect
+        if(s.singlePass && s.simulatedDevice && !s.useTracker) {
+            s.singlePass=false
+            val origin=s.user
+            val rad=Math.toRadians(s.heading.toDouble())
+            val mask=s.mask
+            s.lift()
+            for(i in 0..60) {
+                if(!s.playing || mask!==s.mask || !s.preview) break
+                val d=.21f+i*.041f
+                val f=mask.surface
+                s.sweep(f.uv(origin.x+d*kotlin.math.sin(rad).toFloat(),f.y,origin.z-d*kotlin.math.cos(rad).toFloat()))
+                delay(28)
+            }
+            s.lift()
+            s.preview=false
+            return@LaunchedEffect
+        }
         while(s.playing && s.preview && s.simulatedDevice && !s.useTracker) {
             val mask=s.mask
             val lanes=ceil(mask.surface.depth/.43f).toInt()

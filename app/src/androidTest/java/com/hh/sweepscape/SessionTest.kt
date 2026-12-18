@@ -44,6 +44,7 @@ class SessionTest {
             assertEquals(if(sim) 0 else 1,s.hero.cleaned)
             assertEquals(!sim,s.hero.records.single().contains("本人确认"))
             assertFalse(s.canConfirmChore)
+            assertEquals(if(sim) 0 else 1,s.hero.activity.sumOf { it.sessions })
         }
     }
 
@@ -126,7 +127,7 @@ class SessionTest {
     @Test fun firstScanRequiredThenReuseAndBackToExit() {
         val prefs=context.getSharedPreferences("test-scan",0)
         prefs.edit().clear().commit()
-        val s=Session(prefs)
+        val s=Session(prefs,simulatedDevice=false)
         s.create()
         s.confirmName()
         s.reuseRoom()
@@ -183,7 +184,7 @@ class SessionTest {
     @Test fun partialPracticeOnlySettlesOnceAndRestoresBackground() {
         val prefs=context.getSharedPreferences("test-partial",0)
         prefs.edit().clear().commit()
-        val s=Session(prefs)
+        val s=Session(prefs,simulatedDevice=false)
         s.create()
         s.confirmName()
         s.scanned(Room.studio().copy(demo=false))
@@ -393,6 +394,161 @@ class SessionTest {
         s.back()
         assertEquals(Page.LOBBY,s.page)
         assertEquals(5,s.coverage)
+    }
+
+    @Test fun simulatedReportUsesReferenceOnlyAndPersistsPreferences() {
+        val prefs=context.getSharedPreferences("test-week",0)
+        prefs.edit().clear().commit()
+        val s=Session(prefs,true)
+        s.create()
+        s.confirmName()
+        s.scanned(Room.studio().copy(demo=false))
+        s.dialog=null
+        s.weeklyGoal(15)
+        s.portrait(2)
+        s.changePage(Page.SETUP)
+        s.choices=mapOf(Area.FLOOR to Dirt.DUST)
+        s.start()
+        s.crown(98)
+        assertTrue(s.mixed)
+        assertEquals(20,s.coverage)
+        s.sweep(Point(.2f,.6f))
+        s.lift()
+        repeat(16) { s.round.stroke(s.mask,Point(.3f+it*.01f,.6f),it*100L,false) }
+        s.finishCleaning()
+        assertEquals(Page.RESULT,s.page)
+        assertTrue(s.isPreview)
+        assertTrue(s.energy>0)
+        assertTrue(s.hero.activity.isEmpty())
+        assertTrue(s.hero.records.single().contains("练习参考"))
+        val fresh=Session(prefs,true)
+        val profile=fresh.lastPlayer!!
+        assertEquals(2,profile.face)
+        assertEquals(45,profile.weeklyMinutes)
+        assertEquals(0,profile.cleaned)
+        fresh.quickPlay(profile)
+        assertEquals(Page.SCAN,fresh.page)
+        assertEquals(SPACE,fresh.request)
+    }
+
+    @Test fun roomTargetsAndLayoutSlotsAreIndependent() {
+        val prefs=context.getSharedPreferences("test-multiple",0)
+        prefs.edit().clear().commit()
+        val s=Session(prefs,false)
+        val room=Room.studio().copy(demo=false)
+        s.create()
+        s.confirmName()
+        s.scanned(room)
+        s.dialog=null
+        s.openMode(Page.DESIGN)
+        s.save()
+        val a=s.layoutKey
+        val original=s.layout
+        s.nextPlan()
+        s.nudge(.25f,0f)
+        val moved=s.layout
+        assertNotEquals(moved,original)
+        s.save()
+        assertNotEquals(a,s.layoutKey)
+        s.nextPlan()
+        s.nextPlan()
+        s.restore()
+        assertEquals(original,s.layout)
+        s.nextPlan()
+        s.restore()
+        assertEquals(moved,s.layout)
+        s.changePage(Page.SETTINGS)
+        val ideals=IdealStore(prefs)
+        ideals.save(s.hero.id,Blueprint.capture(room))
+        s.selectRoom(1)
+        assertTrue(s.room.demo)
+        s.askScan()
+        s.scanned(room)
+        assertNotEquals(a,s.layoutKey)
+        ideals.slot=1
+        assertNull(ideals.load(s.hero.id))
+        val fresh=Session(prefs,false)
+        fresh.login(fresh.heroes.single())
+        assertEquals(1,fresh.roomSlot)
+    }
+
+    @Test fun emulatorRehearsalCanShowAndVerifyAFreeTargetWithoutXp() {
+        val prefs=context.getSharedPreferences("test-guide-demo",0)
+        prefs.edit().clear().commit()
+        val s=Session(prefs,true)
+        s.create()
+        s.confirmName()
+        s.scanned(Room.studio().copy(demo=false))
+        s.dialog=null
+        s.openMode(Page.ORGANIZE)
+        s.arrangement.sample(s.room)
+        val a=s.arrangement
+        assertEquals(Difference.MOVED,a.change!!.kind)
+        assertNull(a.change!!.guideProblem(s.room.origin,a.current!!.items))
+        s.rescanArrangement()
+        s.finishSorting()
+        assertEquals(1,s.sorted)
+        assertEquals(Page.RESULT,s.page)
+        assertTrue(s.isPreview)
+        assertEquals(0,s.hero.xp)
+        assertTrue(s.hero.activity.isEmpty())
+        assertTrue(s.hero.records.isEmpty())
+    }
+
+    @Test fun overlappingScanBoxesRestoreUnchangedAndRejectInvalidData() {
+        val prefs=context.getSharedPreferences("test-float",0)
+        prefs.edit().clear().commit()
+        val s=Session(prefs,false)
+        s.create()
+        s.confirmName()
+        val f=Surface(Area.FLOOR,1.392f,0f,-1.683f,6.8f,5.7f)
+        val first=Surface(Area.CABINET,.135f,.69f,-.46f,.89f,.63f)
+        s.scanned(Room(listOf(f),false,listOf(first,first.copy(x=.59f))))
+        s.dialog=null
+        s.openMode(Page.DESIGN)
+        s.save()
+        s.restore()
+        assertTrue(s.message.startsWith("已载入"))
+        assertEquals(s.baseline,s.layout)
+        prefs.edit().putString(s.layoutKey,"NaN,0,0;0,0,0").commit()
+        s.restore()
+        assertTrue(s.message.contains("保留当前布局"))
+        assertEquals(s.baseline,s.layout)
+    }
+
+    @Test fun palmContactRecordsOnePhysicalWorkoutWithTheCorrectSource() {
+        val prefs=context.getSharedPreferences("test-palm",0)
+        prefs.edit().clear().commit()
+        val s=Session(prefs,false)
+        s.create()
+        s.confirmName()
+        s.scanned(Room.studio().copy(demo=false))
+        s.dialog=null
+        s.crown(20)
+        s.changePage(Page.SETUP)
+        s.choices=mapOf(Area.TABLE to Dirt.DUST)
+        s.tracked=true
+        s.start()
+        s.enableCloth(true)
+        s.sweep(Point(.4f,.3f))
+        assertEquals(0,s.mask.sweptCells)
+        s.sweep(Point(.4f,.3f),physical=true)
+        s.lift()
+        repeat(12) { s.round.stroke(s.mask,Point(.43f+it*.01f,.3f),it*100L,true) }
+        s.finishCleaning()
+        assertFalse(s.cloth)
+        assertEquals(Chore.TABLE,s.activityType)
+        assertEquals("贴面擦拭",s.energySource)
+        assertEquals(1100L,s.hero.activity.single().ms)
+        assertEquals(s.energy,Session(prefs,false).heroes.single().activity.single().kcal,.0001)
+    }
+
+    @Test fun newMiniaturesPackagedWithGlbHeader() {
+        val names=listOf("vacuum","chair","loft") + Glove.entries.map { "glove${it.ordinal}" } +
+            listOf("dust","water","lava").flatMap { family->(0..3).map { "$family$it" } }
+        for(name in names) context.assets.open("mini/$name.glb").use {
+            assertEquals("glTF",String(it.readNBytes(4)))
+        }
     }
 
     @Test fun tripoVariantsPackaged() {

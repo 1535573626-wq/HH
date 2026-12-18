@@ -1,6 +1,8 @@
 package com.hh.sweepscape.content
 
 import androidx.compose.foundation.*
+import androidx.compose.ui.res.imageResource
+import com.hh.sweepscape.R
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
@@ -29,32 +31,39 @@ private val helmets=listOf(0xFF46D0FD,0xFFFF966A,0xFFB89AFF,0xFF87E6A6).map { Co
 
 @Composable
 fun Avatar(face:Int,diameter:Int,action:(()->Unit)?=null,selected:Boolean=false) {
-    val tint=helmets[face%helmets.size]
-    val button=if(action==null) Modifier else Modifier.semantics { contentDescription="头像 ${face+1}" }.spatialHoverEffect().clickable(onClick=action)
+    val id=face.coerceIn(0,3)
+    val art=ImageBitmap.imageResource(R.drawable.hero_team)
+    val tint=helmets[id]
+    val source=remember { MutableInteractionSource() }
+    val hover by source.collectIsHoveredAsState()
+    val scale by animateFloatAsState(if(hover || selected) 1.09f else 1f,label="portrait")
+    val button=if(action==null) Modifier else Modifier.semantics { contentDescription="头像 ${id+1}" }
+        .hoverable(source).spatialHoverEffect().clickable(interactionSource=source,indication=null,onClick=action)
     Canvas(Modifier.size(diameter.dp).clip(CircleShape).then(button)) {
-        val u=size.width/100
-        fun p(x:Int,y:Int)=Offset(x*u,y*u)
-        fun pill(x:Int,y:Int,w:Int,h:Int,r:Int,c:Color)=drawRoundRect(c,p(x,y),Size(w*u,h*u),CornerRadius(r*u))
-        drawCircle(Brush.linearGradient(listOf(tint,lerp(tint,ink,.5f))))
-        drawCircle(if(selected) accent else Color.White.copy(.65f),48*u,style=Stroke((if(selected) 4 else 2)*u))
-        drawCircle(ink,36*u,p(50,112))
-        pill(46,18,8,20,4,ink)
-        drawCircle(accent,6*u,p(50,16))
-        pill(10,44,80,20,8,ink)
-        pill(15,27,70,52,22,Color(0xFFD9E8FB))
-        pill(16,26,68,48,22,Color.White)
-        pill(21,35,58,34,17,ink)
-        for(x in listOf(38,62)) {
-            if(face%2==1) drawArc(tint,180f,180f,false,p(x-5,47),Size(10*u,12*u),style=Stroke(4*u,cap=StrokeCap.Round))
-            else pill(x-3,45,6,13,3,tint)
-        }
-        if(face>=2) drawArc(tint,15f,150f,false,p(45,54),Size(10*u,7*u),style=Stroke(2*u))
-        pill(43,85,14,6,3,tint)
+        val d=size.width
+        drawCircle(Brush.linearGradient(listOf(lerp(tint,Color.White,.32f),tint,lerp(tint,ink,.4f))))
+        drawCircle(Brush.radialGradient(listOf(tint.copy(.1f),ink.copy(.80f)),center=Offset(.32f*d,.28f*d),radius=.75f*d),d*.47f)
+        drawArc(Color.White.copy(.4f),207f,87f,false,Offset(.07f*d,.07f*d),Size(.86f*d,.86f*d),style=Stroke(d*.009f))
+        val w=art.width/2
+        val h=art.height/2
+        val side=(d*scale).roundToInt()
+        drawImage(art,IntOffset(id%2*w,id/2*h+5),IntSize(w,h-12),IntOffset(((d-side)/2).roundToInt(),(d-side+.025f*d).roundToInt()),
+            IntSize(side,side),filterQuality=FilterQuality.High)
+        drawCircle(if(selected) Color.White else tint.copy(.8f),d*.485f,style=Stroke(if(selected) d*.048f else d*.02f))
     }
 }
 
 @Composable
-fun GloveBadge(glove:Glove,d:Int=44) {
+fun GloveBadge(glove:Glove,d:Int=44,selected:Boolean=false) {
+    var loaded by remember(glove) { mutableStateOf(false) }
+    Box(Modifier.size(d.dp)) {
+        if(!loaded) GloveFallback(glove,d)
+        Mini("glove${glove.ordinal}",d,if(selected) 22f else -13f) { loaded=it }
+    }
+}
+
+@Composable
+private fun GloveFallback(glove:Glove,d:Int) {
     Canvas(Modifier.size(d.dp)) {
         val u=size.width/50
         val c=Color(glove.tint)
@@ -97,6 +106,7 @@ fun ModeCard(s:Session,i:Int,art:ImageBitmap) {
     val source=remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val down by source.collectIsPressedAsState()
+    var loaded by remember(i) { mutableStateOf(false) }
     val target=when { down -> .96f; hovered -> 1.09f; else -> 1f }
     val magnification by animateFloatAsState(target,label="mode")
     val shape=RoundedCornerShape(30.dp,30.dp,30.dp,9.dp)
@@ -119,11 +129,13 @@ fun ModeCard(s:Session,i:Int,art:ImageBitmap) {
                 drawCircle(Brush.radialGradient(listOf(Color(0x550D1C37),Color.Transparent),base,110*u),110*u,base)
             }
             val side=(if(i==2) 233 else 242)*u*magnification
-            drawImage(art,IntOffset(i*724,0),IntSize(724,724),
+            if(!loaded) drawImage(art,IntOffset(i*724,0),IntSize(724,724),
                 IntOffset(((size.width-side)/2).roundToInt(),(134*u-side*.5f).roundToInt()),
                 IntSize(side.roundToInt(),side.roundToInt()),filterQuality=FilterQuality.High)
             drawRect(Brush.verticalGradient(listOf(Color.Transparent,ink.copy(.96f)),213*u))
         }
+        val model=when(i) { 0->"vacuum"; 1->"chair"; else->"loft" }
+        Mini(model,198,if(hovered) 18f else 0f,Modifier.align(Alignment.TopCenter).padding(top=36.dp).offset(x=((1-i)*31).dp)) { loaded=it }
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal=28.dp,vertical=21.dp),
             horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
             Column {
@@ -183,7 +195,7 @@ fun LobbyActions(s:Session) {
             Box(Modifier.width(130.dp),contentAlignment=Alignment.Center) { Chip("自定义清洁") { s.openMode(Page.SETUP) } }
             Row(Modifier.clip(CircleShape).spatialHoverEffect().clickable { s.changePage(Page.STATS) }.padding(6.dp),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                Avatar(s.hero.face,88)
+                Avatar(s.hero.face,100)
                 Column {
                     Label(s.hero.name,20,Color.White,true)
                     Label("个人主页",16,sub)
@@ -220,6 +232,7 @@ fun Environment(s:Session) {
         Label("原地体验，清洁或整理时请保持看得清真实环境。",18,sub)
         Strip {
             if(s.room.shell!=null) Chip(if(s.shellVisible) "关闭扫描换景" else "扫描换景",s.shellVisible) { s.toggleShell() }
+            Chip("场景亮度 ${s.lighting}%") { s.changeLight() }
             Chip("收起窗口") {  s.environments=false; s.compact=true }
             Chip("返回大厅",true) { s.environments=false }
         }
@@ -233,19 +246,22 @@ fun Roles(s:Session) {
     Label(if(s.heroes.isEmpty()) "创建角色，开始你的第一次清洁" else "今天，谁来出发？",24,sub)
     Row(Modifier.horizontalScroll(scroll),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(20.dp)) {
         s.heroes.forEach { h ->
-            Column(Modifier.width(190.dp).clip(RoundedCornerShape(34.dp)).background(Brush.verticalGradient(listOf(helmets[h.face].copy(.30f),tile))).border(1.dp,Color.White.copy(.35f),RoundedCornerShape(34.dp)).spatialHoverEffect().clickable { s.login(h) }.padding(16.dp),
+            Column(Modifier.width(216.dp).clip(RoundedCornerShape(34.dp)).background(Brush.verticalGradient(listOf(helmets[h.face].copy(.30f),tile))).border(1.dp,Color.White.copy(.35f),RoundedCornerShape(34.dp)).spatialHoverEffect().clickable { s.login(h) }.padding(16.dp),
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                Avatar(h.face,118)
+                Avatar(h.face,156)
                 Label(h.name,21,Color.White,true)
                 Label("Lv. ${h.level}",17,accent)
             }
         }
-        Column(Modifier.size(190.dp,216.dp).clip(RoundedCornerShape(26.dp)).background(accent.copy(.13f)).spatialHoverEffect().clickable { s.create() },
+        Column(Modifier.size(216.dp,254.dp).clip(RoundedCornerShape(26.dp)).background(accent.copy(.13f)).spatialHoverEffect().clickable { s.create() },
             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
             Box(Modifier.size(94.dp).border(2.dp,accent,CircleShape),contentAlignment=Alignment.Center) { Label("＋",46,accent) }
             Spacer(Modifier.height(15.dp))
             Label("新建角色",21,accent,true)
         }
+    }
+    s.lastPlayer?.let { h->
+        Chip("${h.name}  ·  ${if(s.room.demo) "扫描后开扫" else "一键开扫"}",true) { s.quickPlay(h) }
     }
     if(s.heroes.size>3) Strip { Chip("上一组") { scroll.dispatchRawDelta(-500f) }; Chip("下一组") { scroll.dispatchRawDelta(500f) } }
 }
@@ -253,7 +269,7 @@ fun Roles(s:Session) {
 @Composable
 fun Create(s:Session) {
     Label("选一个头像",26,Color.White,true)
-    Strip { helmets.indices.forEach { i->Avatar(i,112,{ s.face=i },i==s.face) } }
+    Strip { helmets.indices.forEach { i->Avatar(i,162,{ s.face=i },i==s.face) } }
     Strip {
         Label("昵称",20,sub)
         BasicTextField(s.name,{ s.name=it.take(8) },Modifier.width(262.dp).clip(RoundedCornerShape(16.dp))

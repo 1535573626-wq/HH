@@ -194,6 +194,12 @@ class Round(val room: Room, choices: Map<Area,Dirt>, seed: Int, exclusions:List<
     var combo=0
     var peak=0
     var score=0
+    var motionMs=0L
+        private set
+    var travelMeters=0.0
+        private set
+    val work=mutableMapOf<Chore,Long>()
+    val reference=mutableMapOf<Chore,Long>()
     var activeMs=0L
     private var previous: Point?=null
     private var lastTick=0L
@@ -201,13 +207,21 @@ class Round(val room: Room, choices: Map<Area,Dirt>, seed: Int, exclusions:List<
     private var previousMask: Mask?=null
 
     fun lift() { previous=null }
-    fun stroke(mask: Mask, uv: Point, ms: Long, physical: Boolean, radius:Float=if(physical) .15f else .28f): Int {
+    fun stroke(mask: Mask, uv: Point, ms: Long, physical: Boolean, radius:Float=if(physical) .15f else .28f, chore:Chore=Chore.forSurface(mask.surface.area,null)): Int {
         if(mask !in masks || uv.x !in 0f..1f || uv.z !in 0f..1f) { lift(); return 0 }
         val dt = ms-lastTick
         val old = previous?.takeIf { previousMask==mask && dt in 0..220 }
         val distance = if(old==null) 0f else hypot((old.x-uv.x)*mask.surface.width,(old.z-uv.z)*mask.surface.depth)
         val continuous = old!=null && (!physical || distance<min(.55f,.035f+.003f*dt))
-        if(physical && continuous && distance>.002f) activeMs+=dt
+        if(continuous && distance>.002f) {
+            motionMs+=dt
+            reference[chore]=(reference[chore] ?: 0L)+dt
+            travelMeters+=distance
+            if(physical) {
+                activeMs+=dt
+                work[chore]=(work[chore] ?: 0L)+dt
+            }
+        }
         lastTick=ms
         previous=uv
         previousMask=mask
@@ -222,5 +236,5 @@ class Round(val room: Room, choices: Map<Area,Dirt>, seed: Int, exclusions:List<
         }
         return removed
     }
-    fun kcal(kg: Int) = 3.0 * kg * activeMs / 3600000.0
+    fun kcal(kg:Int)=work.entries.sumOf { (type,ms)->type.energy(ms,kg) }
 }

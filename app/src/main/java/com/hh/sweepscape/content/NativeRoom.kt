@@ -14,6 +14,7 @@ import com.pico.spatial.ui.platform.LocalStageImmersionManager
 import com.pico.spatial.ui.platform.containers.*
 import kotlinx.coroutines.CancellationException
 
+const val WORK_STAGE="HeroWork"
 const val DESIGN_STAGE="HeroDesign"
 const val MAIN_WINDOW="HouseHero"
 const val TOOL_WINDOW="HeroTools"
@@ -24,30 +25,32 @@ private val Session.window get()=if(smallWindow) TOOL_WINDOW else MAIN_WINDOW
 // Stage style is immutable. Preserve the Session across the two stages, including the
 // measured room, and never programmatically apply a second fade to the crown level.
 @Composable
-fun StageControls(s:Session,full:Boolean) {
+fun StageControls(s:Session,full:Boolean,mixed:Boolean) {
+    val active=full==s.design && mixed==s.mixed
     val navigator=LocalSpatialNavigator.current
     val level by LocalStageImmersionManager.current.currentImmersionLevel
-    LaunchedEffect(s.design,full) {
-        if(full==s.design) return@LaunchedEffect
+    LaunchedEffect(s.design,s.mixed,full,mixed) {
+        if(active) return@LaunchedEffect
         val result=try {
             if(s.design) navigator.openStage(DESIGN_STAGE,StageStyle.Full)
+            else if(s.mixed) navigator.openStage(WORK_STAGE,StageStyle.Mixed)
             else navigator.openStage("SweepStage",StageStyle.Progressive)
         } catch(e:CancellationException) { throw e }
         catch(e:Exception) { Log.w("SweepScape","Switch stage",e); null }
         if(result !is OpenStageResult.Allowed) {
-            if(!full) s.changePage(Page.LOBBY)
+            if(!full && !mixed) s.changePage(Page.LOBBY)
             else navigator.closeStage()
-            s.message="系统未能切换空间，已退出试摆"
+            s.message="未能切换空间，请在设置中切换地面显示方式"
         }
     }
     LaunchedEffect(level,s.page,full) {
-        if(!full && !s.design) {
+        if(!full && !mixed && active) {
             s.crown(level)
             Log.i("SweepScape","Native immersion: $level")
         }
     }
-    LaunchedEffect(s.window,full,s.design) {
-        if(full!=s.design) return@LaunchedEffect
+    LaunchedEffect(s.window,active) {
+        if(!active) return@LaunchedEffect
         val old=if(s.smallWindow) MAIN_WINDOW else TOOL_WINDOW
         navigator.openWindowContainer(s.window,TAG)
         navigator.closeWindowContainer(old,TAG)

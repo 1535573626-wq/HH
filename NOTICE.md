@@ -9,6 +9,7 @@ House Hero 项目原创源代码、测试、程序生成几何的代码和文档
 | PICO Spatial SDK、PICO CLI、启动图标及模板素材 | 依 [PICO 开发者平台](https://developer-cn.picoxr.com/) 提供的相关条款使用。SDK 通过 Gradle 获取。 |
 | Gradle Wrapper、Android、AndroidX、Kotlin 等依赖 | 各自的许可证继续适用。见 [Gradle](https://github.com/gradle/gradle/blob/master/LICENSE) 和 [Android 开源项目](https://source.android.com/docs/setup/about/licenses)。 |
 | `app/src/main/assets/tripo/*.glb` | 作者提供的 Tripo 生成模型。保留 [Tripo](https://www.tripo3d.ai/help/privacy-policy/how-to-use-tripo-models-commercially) 来源说明，项目不将模型重新授权为 MIT。另行发布素材时需核对原生成账号的许可。 |
+| `app/src/main/assets/mini/*.glb` | 由仓库内的 `tools/build_miniatures.mjs` 原创生成，随源码按 MIT 许可发布。 |
 | 图片、录音、图标和截图 | MIT 源码许可不覆盖这些媒体。美术来源见[生成记录](docs/art-prompts.md)。 |
 | 可选分类权重 | [Google MobileNet V1 1.0 224 quantized](https://github.com/tensorflow/models/blob/master/research/slim/nets/mobilenet_v1.md)，来自 TensorFlow 官方归档。仓库只提供校验和准备脚本，不包含权重。使用者应遵守模型原许可。 |
 

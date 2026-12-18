@@ -1,6 +1,17 @@
 # House Hero 插画与全景素材
 
-通过内置 imagegen 生成，未使用 Tripo 积分。菜单插画在 Compose 中按三列取样。环境使用 PICO 球体贴图，仅用于氛围预览，拼缝、极点和尺度需要上机观察。
+本轮的头像、人体示意和落叶图集由内置 imagegen 生成。没有调用 Tripo API。环境使用程序生成的三维几何与可选扫描点云，早期全景图仅用作选景缩略图。
+
+## 本轮新增素材
+
+| 资源 | 设计与处理 |
+| --- | --- |
+| `hero_team.png` | 四位不同发型、肤色和服装配色的运动角色，以透明背景 2 × 2 图集绘制。在角色、个人主页和结算页复用。 |
+| `motion_body.png` | 正面全身运动服人体示意图。Compose 叠加肩部、前臂和部分家务的大腿光点与引线。 |
+| `autumn.png` | 透明背景 4 × 4 秋叶图集，保留叶脉、卷边、多种形状和秋色。绘制层使用稳定的旋转、尺寸和接触阴影。 |
+| `assets/mini/*.glb` | [原创建模脚本](../tools/build_miniatures.mjs) 生成 20 个模型。大厅和衣柜用 SpatialModelView，灰尘、水滴、岩浆细节用空间实体。 |
+
+以下保留早期素材的生成记录。
 
 ## app/src/main/res/drawable-nodpi/mode_objects.png
 

@@ -6,6 +6,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalResources
+import com.hh.sweepscape.R
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -21,7 +23,6 @@ import kotlin.math.*
 
 val mint=Color(0xFF69FFDA)
 private fun DrawScope.stains(m:Mask, map:Boolean, models:Set<Int>) {
-    if(!map && m.dirt==Dirt.LEAVES) { foliage(m,models); return }
     val w=size.width/m.cols
     val h=size.height/m.rows
     val pigment=when(m.dirt) {
@@ -53,7 +54,7 @@ private fun DrawScope.stains(m:Mask, map:Boolean, models:Set<Int>) {
     }
     for(i in m.cells.indices) {
         val value=m.cells[i].toInt()
-        if(value==0 || (!map && i in models && m.dirt!=Dirt.MUD)) continue
+        if(value==0 || (!map && i in models && (m.dirt==Dirt.FUR || m.dirt==Dirt.RIBBON))) continue
         val x=(i%m.cols+.5f)*w
         val y=(i/m.cols+.5f)*h
         when(m.dirt) {
@@ -73,9 +74,8 @@ private fun DrawScope.stains(m:Mask, map:Boolean, models:Set<Int>) {
                 }
             }
             else -> {
-                val color=if(map) Color(0xFFFFB75C) else pigment
-                drawOval(color.copy(alpha=.20f+value*.135f),Offset(x-.85f*w,y-.85f*h),Size(1.7f*w,1.7f*h))
-                if(!map && i%13==0) drawCircle(Color(0xFFFFDA91).copy(.6f),.21f*w,Offset(x,y))
+                val color=if(map) Color(0xFFFFB75C) else pigment.copy(.7f)
+                drawRect(color,Offset(x-w*.55f,y-h*.55f),Size(1.1f*w,1.1f*h))
             }
         }
     }
@@ -156,10 +156,17 @@ private fun SurfaceField(s:Session,area:Area,modifier:Modifier,map:Boolean,hud:B
                     .takeIf { it.first.distance(it.second)>.06f }
             }.take(1800).toList()
     }
+    val mask=s.round.masks.firstOrNull { it.surface.area==area }
+    val res=LocalResources.current
+    val leaves=remember(s.page,mask,map,res) {
+        if(s.page==Page.PLAY && !map && mask!=null && mask.dirt==Dirt.LEAVES)
+            AutumnLayer(mask,android.graphics.BitmapFactory.decodeResource(res,R.drawable.autumn))
+        else null
+    }
+    val pigments=rememberPigment(mask.takeIf { !map && s.page==Page.PLAY })
     Canvas(input) {
         s.revision
         val f=s.room.floor
-        val mask=s.round.masks.firstOrNull { it.surface.area==area }
         if(map) {
             drawRect(Color(0xFF102938))
             for(i in 1..15) {
@@ -178,7 +185,14 @@ private fun SurfaceField(s:Session,area:Area,modifier:Modifier,map:Boolean,hud:B
                 drawPath(path,Color(0xFF265361))
             }
         }
-        if(s.page==Page.PLAY && mask!=null) stains(mask,map,if(map) emptySet() else s.modeled[area].orEmpty())
+        if(s.page==Page.PLAY && mask!=null) {
+            val models=if(map) emptySet() else s.modeled[area].orEmpty()
+            when {
+                leaves!=null -> leaves.draw(this,models)
+                pigments!=null -> pigments.draw(this)
+                else -> stains(mask,map,models)
+            }
+        }
         if(map && area==Area.FLOOR) {
             if(s.page==Page.SETUP || s.page==Page.PLAY) {
                 for(zone in s.exclusions+listOfNotNull(s.selection)) {
