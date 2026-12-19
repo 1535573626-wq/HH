@@ -45,17 +45,21 @@ internal fun GloveFallback(glove:Glove,d:Int) {
 @Composable
 fun Gear(s:Session) {
     if(!s.inLobby) { Spacer(Modifier.size(56.dp)); return }
-    Canvas(Modifier.size(56.dp).clip(CircleShape).background(glass).border(1.dp,Color.White.copy(.45f),CircleShape)
+    val gear=remember { MutableInteractionSource() }
+    val hovered by gear.collectIsHoveredAsState()
+    Canvas(Modifier.size(56.dp).panel(28).hoverable(gear)
+        .then(if(hovered) Modifier.background(softMint).border(3.dp,focusRing,CircleShape) else Modifier)
         .semantics { contentDescription="设置" }.spatialHoverEffect().clickable { s.changePage(Page.SETTINGS) }) {
         val u=size.width/56
         repeat(8) { i->rotate(i*45f) {
-            drawLine(Color.White,center-Offset(0f,10*u),center-Offset(0f,14*u),5*u,StrokeCap.Round)
+            drawLine(ink,center-Offset(0f,10*u),center-Offset(0f,14*u),5*u,StrokeCap.Round)
         } }
-        drawCircle(Color.White,10*u,style=Stroke(6*u))
+        drawCircle(ink,10*u,style=Stroke(6*u))
     }
 }
 
-private val colors=listOf(0xFF3BF3FF,0xFFFF838C,0xFFBE8BFF).map { Color(it) }
+private val modeColors=listOf(accent,copper,plum)
+private val modeSurfaces=listOf(Color(0xFFABF0DF),Color(0xFFFFD5AE),Color(0xFFDCD2FF))
 private val names=listOf("清洁","整理","设计")
 private val captions=listOf("立即开扫","对比房间","试摆家具")
 private val destinations=listOf(Page.PLAY,Page.ORGANIZE,Page.DESIGN)
@@ -65,48 +69,58 @@ val Session.inLobby get()=page==Page.LOBBY && !compact && dialog==null && !envir
 fun ModeCard(s:Session,i:Int,art:ImageBitmap) {
     val frame=Modifier.size(314.dp,362.dp)
     if(!s.inLobby) { Spacer(frame); return }
-    val light=colors[i]
+    val light=modeSurfaces[i]
+    val tone=modeColors[i]
     val source=remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val down by source.collectIsPressedAsState()
     var loaded by remember(i) { mutableStateOf(false) }
     val target=when { down -> .96f; hovered -> 1.09f; else -> 1f }
     val magnification by animateFloatAsState(target,label="mode")
-    val shape=RoundedCornerShape(30.dp,30.dp,30.dp,9.dp)
-    Box(frame.clip(shape).background(Brush.linearGradient(listOf(
-        lerp(ink,light,.27f),ink,Color(0xFF151434))))
-        .border(if(hovered) 4.dp else 2.dp,light.copy(if(hovered) 1f else .7f),shape)
+    val shape=RoundedCornerShape(38.dp)
+    Box(frame.panel(38,Brush.verticalGradient(
+        0f to lerp(light,Color.White,.62f),.46f to light,.76f to Color.White))
+        .then(if(hovered) Modifier.border(4.dp,tone,shape) else Modifier)
         .hoverable(source).spatialHoverEffect().clickable(interactionSource=source,indication=null) { s.openMode(destinations[i]) }) {
         Canvas(Modifier.fillMaxSize()) {
             val u=size.width/314f
-            val glow=Offset(158*u,117*u)
-            drawCircle(Brush.radialGradient(listOf(light.copy(.5f),Color.Transparent),glow,171*u),171*u,glow)
-            for(k in 0..2) {
-                val radius=(99+13*k)*u
-                drawArc(light.copy(.52f-.1f*k),-68f+k*47f,233f,false,glow-Offset(radius,radius),
-                    Size(radius*2,radius*2),style=Stroke(if(k==0) 2*u else u))
+            val glow=Offset(157*u,126*u)
+            val radius=110*u*magnification
+            drawCircle(Brush.radialGradient(listOf(Color.White.copy(.93f),Color.Transparent),glow,radius),radius,glow)
+            drawCircle(Color.White.copy(.55f),radius,glow,style=Stroke(2*u))
+            drawArc(tone.copy(.23f),-72f+i*80,84f,false,glow-Offset(radius,radius),Size(radius*2,radius*2),
+                style=Stroke(3*u,cap=StrokeCap.Round))
+            // A pair of highlights and a soft contact shadow ground each miniature.
+            for(j in 0..1) {
+                val x=(if(j==0) 43f else 267f)*u
+                val y=(if(j==0) 63f else 182f)*u
+                val r=(if(j==0) 9f else 6f)*u
+                drawPath(Path().apply {
+                    moveTo(x,y-r*1.3f)
+                    quadraticTo(x,y,x+r,y); quadraticTo(x,y,x,y+r*1.3f)
+                    quadraticTo(x,y,x-r,y); quadraticTo(x,y,x,y-r*1.3f); close()
+                },Color.White)
             }
-            for(k in 0..4) drawLine(light.copy(.94f-.14f*k),Offset((23+8*k)*u,30*u),Offset((29+8*k)*u,20*u),3*u)
-            val base=Offset(157*u,235*u)
-            scale(1f,.13f,base) {
-                drawCircle(Brush.radialGradient(listOf(Color(0x550D1C37),Color.Transparent),base,110*u),110*u,base)
+            val base=Offset(157*u,226*u)
+            scale(1f,.16f,base) {
+                drawCircle(Brush.radialGradient(listOf(tone.copy(.28f),Color.Transparent),base,110*u),110*u,base)
             }
-            val side=(if(i==2) 233 else 242)*u*magnification
+            val side=(if(i==2) 222 else 230)*u*magnification
             if(!loaded) drawImage(art,IntOffset(i*724,0),IntSize(724,724),
-                IntOffset(((size.width-side)/2).roundToInt(),(134*u-side*.5f).roundToInt()),
+                IntOffset(((size.width-side)/2).roundToInt(),(127*u-side*.5f).roundToInt()),
                 IntSize(side.roundToInt(),side.roundToInt()),filterQuality=FilterQuality.High)
-            drawRect(Brush.verticalGradient(listOf(Color.Transparent,ink.copy(.96f)),213*u))
         }
         val model=when(i) { 0->"vacuum"; 1->"chair"; else->"loft" }
-        Mini(model,198,if(hovered) 18f else 0f,Modifier.align(Alignment.TopCenter).padding(top=36.dp).offset(x=((1-i)*31).dp)) { loaded=it }
+        Mini(model,198,if(hovered) 18f else 0f,Modifier.align(Alignment.TopCenter).padding(top=32.dp)
+            .offset { IntOffset(((1-i)*31).dp.roundToPx(),if(hovered) (-7).dp.roundToPx() else 0) }) { loaded=it }
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal=28.dp,vertical=21.dp),
             horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
             Column {
-                Label(names[i],34,Color.White,true)
-                Label(captions[i],18,light)
+                Label(names[i],35,ink,true)
+                Label(captions[i],19,tone,true)
             }
-            Canvas(Modifier.size(50.dp).background(if(hovered) Color.White else light, CircleShape)) {
-                val c=ink
+            Canvas(Modifier.size(50.dp).background(if(hovered) ink else tone,CircleShape)) {
+                val c=Color.White
                 val u=size.width/50
                 drawLine(c,Offset(15*u,25*u),Offset(35*u,25*u),3*u,StrokeCap.Round)
                 for(sign in listOf(1,-1)) drawLine(c,Offset(35*u,25*u),Offset(26*u,(25+sign*9)*u),3*u,StrokeCap.Round)
@@ -123,7 +137,7 @@ fun Brand(d:Int=42) {
             moveTo(5*u,21*u); lineTo(24*u,5*u); lineTo(43*u,21*u)
             lineTo(43*u,40*u); lineTo(5*u,40*u); close()
         }
-        drawPath(path,Color.White,style=Stroke(4*u,join=StrokeJoin.Round))
+        drawPath(path,ink,style=Stroke(4*u,join=StrokeJoin.Round))
         val star=Path().apply {
             moveTo(24*u,14*u)
             quadraticTo(25*u,25*u,36*u,26*u)
@@ -138,29 +152,31 @@ fun Brand(d:Int=42) {
 @Composable
 fun LobbyHeader(s:Session) {
     val holiday=Festival.on(s.today)
-    val shape=RoundedCornerShape(42.dp)
-    Row(Modifier.size(652.dp,86.dp).clip(shape).background(glass).border(1.dp,Color.White.copy(.45f),shape)
+    Row(Modifier.size(652.dp,86.dp).panel(43)
         .padding(horizontal=18.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
         if(s.inLobby) {
             Chip("‹  返回") { s.back() }
-            Strip { Brand(); Label("House Hero",35,Color.White,true) }
-            Label(holiday?.let { "${it.title}特别篇" } ?: "Lv. ${s.hero.level}    ",20,holiday?.let {Color(it.glove.tint)} ?: accent,true)
+            Strip { Brand(); Label("House Hero",35,ink,true) }
+            Label(holiday?.let { "${it.title}特别篇" } ?: "Lv. ${s.hero.level}    ",20,if(holiday==Festival.HALLOWEEN) copper else accent,true)
         }
     }
 }
 
 @Composable
 fun LobbyActions(s:Session) {
-    Row(Modifier.size(606.dp,118.dp).clip(RoundedCornerShape(59.dp)).background(glass)
-        .border(1.dp,Color.White.copy(.38f),RoundedCornerShape(59.dp)).padding(horizontal=22.dp),
+    Row(Modifier.size(634.dp,118.dp).panel(55).padding(horizontal=20.dp),
         horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
         if(s.inLobby) {
             Box(Modifier.width(130.dp),contentAlignment=Alignment.Center) { Chip("自定义清洁") { s.openMode(Page.SETUP) } }
-            Row(Modifier.clip(CircleShape).spatialHoverEffect().clickable { s.changePage(Page.STATS) }.padding(6.dp),
+            val profile=remember { MutableInteractionSource() }
+            val hover by profile.collectIsHoveredAsState()
+            Row(Modifier.clip(CircleShape).hoverable(profile)
+                .then(if(hover) Modifier.background(softMint).border(3.dp,focusRing,CircleShape) else Modifier)
+                .spatialHoverEffect().clickable { s.changePage(Page.STATS) }.padding(6.dp),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                HeroModel(s.hero.face,s.hero.glove,100)
+                HeroModel(s.hero.face,s.hero.glove,84)
                 Column {
-                    Label(s.hero.name,20,Color.White,true)
+                    Label(s.hero.name,20,ink,true)
                     Label("个人主页",16,sub)
                 }
             }
@@ -171,14 +187,17 @@ fun LobbyActions(s:Session) {
 
 @Composable
 fun Environment(s:Session) {
-    Column(Modifier.width(860.dp).clip(RoundedCornerShape(44.dp)).background(glass).padding(36.dp),
+    Column(Modifier.width(860.dp).panel(44).padding(36.dp),
         verticalArrangement=Arrangement.spacedBy(25.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-        Label("房间风格",32,Color.White,true)
+        Label("房间风格",32,ink,true)
         Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             Realm.entries.forEach { r->
-                Column(Modifier.width(182.dp).clip(RoundedCornerShape(24.dp))
-                    .background(if(s.realm==r && s.coverage>0) accent else tile)
-                    .spatialHoverEffect().clickable { s.switchTheme(r) }.padding(5.dp),
+                val selected=s.realm==r
+                val source=remember { MutableInteractionSource() }
+                val hover by source.collectIsHoveredAsState()
+                Column(Modifier.width(182.dp).card(25,selected=selected,hover=hover)
+                    .hoverable(source).spatialHoverEffect().semantics { this.selected=selected }
+                    .clickable { s.switchTheme(r) }.padding(7.dp),
                     horizontalAlignment=Alignment.CenterHorizontally) {
                     val assets=LocalContext.current.assets
                     val image=remember(r) { assets.open("${r.texture}.png").use {
@@ -186,7 +205,7 @@ fun Environment(s:Session) {
                     } }
                     Image(image,null,Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(20.dp)),contentScale=ContentScale.Crop)
                     Spacer(Modifier.height(8.dp))
-                    Label(r.title,19,if(s.realm==r && s.coverage>0) ink else Color.White,true)
+                    Label((if(selected) "✓ " else "")+r.title,19,if(selected) accent else ink,true)
                     Spacer(Modifier.height(5.dp))
                 }
             }
@@ -205,22 +224,35 @@ fun Environment(s:Session) {
 @Composable
 fun Roles(s:Session) {
     val scroll=rememberScrollState()
-    Strip { Brand(58); Label("House Hero",50,Color.White,true) }
+    Strip { Brand(58); Label("House Hero",50,ink,true) }
     Label(if(s.heroes.isEmpty()) "创建角色，开始你的第一次清洁" else "今天，谁来出发？",24,sub)
     Row(Modifier.horizontalScroll(scroll),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(20.dp)) {
         s.heroes.forEach { h ->
-            Column(Modifier.width(216.dp).clip(RoundedCornerShape(34.dp)).background(Brush.verticalGradient(listOf(Color(h.glove.tint).copy(.30f),tile))).border(1.dp,Color.White.copy(.35f),RoundedCornerShape(34.dp)).spatialHoverEffect().clickable { s.login(h) }.padding(16.dp),
-                horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                HeroModel(h.face,h.glove,156)
-                Label(h.name,21,Color.White,true)
-                Label("Lv. ${h.level}",17,accent)
+            val source=remember(h.id) { MutableInteractionSource() }
+            val hover by source.collectIsHoveredAsState()
+            val current=s.lastPlayer?.id==h.id
+            Column(Modifier.size(216.dp,258.dp)
+                .card(32,base=lerp(Color.White,Color(h.glove.tint),.13f),selected=current,hover=hover)
+                .hoverable(source).spatialHoverEffect().clickable { s.login(h) }.padding(12.dp),
+                horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                Box(Modifier.size(158.dp),contentAlignment=Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        drawCircle(Color.White.copy(.58f),size.width*.46f)
+                    }
+                    HeroModel(h.face,h.glove,142,if(hover) 13f else 0f)
+                }
+                Label(h.name,21,ink,true)
+                Label("Lv. ${h.level}",17,accent,true)
             }
         }
-        Column(Modifier.size(216.dp,254.dp).clip(RoundedCornerShape(26.dp)).background(accent.copy(.13f)).spatialHoverEffect().clickable { s.create() },
+        val add=remember { MutableInteractionSource() }
+        val hover by add.collectIsHoveredAsState()
+        Column(Modifier.size(216.dp,258.dp).card(32,base=Color.White,hover=hover)
+            .hoverable(add).spatialHoverEffect().clickable { s.create() },
             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-            Box(Modifier.size(94.dp).border(2.dp,accent,CircleShape),contentAlignment=Alignment.Center) { Label("＋",46,accent) }
-            Spacer(Modifier.height(15.dp))
-            Label("新建角色",21,accent,true)
+            Box(Modifier.size(92.dp).background(softMint,CircleShape),contentAlignment=Alignment.Center) { Label("＋",48,accent) }
+            Spacer(Modifier.height(22.dp))
+            Label("新建角色",21,ink,true)
         }
     }
     s.lastPlayer?.let { h->
@@ -234,8 +266,13 @@ fun Create(s:Session) {
     Wardrobe(s,create=true)
     Strip {
         Label("昵称",20,sub)
-        BasicTextField(s.name,{ s.name=it.take(8) },Modifier.width(262.dp).clip(RoundedCornerShape(16.dp))
-            .background(tile).padding(16.dp),singleLine=true,textStyle=TextStyle(color=Color.White,fontSize=22.sp),cursorBrush=SolidColor(accent))
+        val field=remember { MutableInteractionSource() }
+        val focused by field.collectIsFocusedAsState()
+        val hovered by field.collectIsHoveredAsState()
+        BasicTextField(s.name,{ s.name=it.take(8) },
+            Modifier.width(262.dp).hoverable(field).card(18,hover=focused || hovered).padding(16.dp),
+            interactionSource=field,singleLine=true,textStyle=TextStyle(color=ink,fontSize=22.sp),
+            cursorBrush=SolidColor(accent))
     }
     Chip("下一步",true) { s.confirmName() }
 }

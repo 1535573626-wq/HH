@@ -27,7 +27,7 @@ fun CompanionWindow(s:Session?,map:Boolean) {
         return
     }
     val h=s.hero
-    Column(Modifier.fillMaxSize().background(ink).padding(28.dp),
+    Column(Modifier.fillMaxSize().panel(34).padding(28.dp),
         horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(14.dp)) {
         Label(if(map && s.rehearsal) "示例地图" else if(map) "房间地图" else "${h.name} 的家务记录",28,accent,true)
         Strip {
@@ -37,7 +37,7 @@ fun CompanionWindow(s:Session?,map:Boolean) {
         if(map && (!s.room.demo || s.rehearsal)) {
             Field(s,Area.FLOOR,Modifier.fillMaxWidth().weight(1f),true,true)
             s.revision
-            Label(if(s.page==Page.PLAY) "总进度 ${s.round.percent}%    ·    ${s.round.score} 分" else "薄荷绿圆点代表头显位置",19,sub)
+            Label(if(s.page==Page.PLAY) "总进度 ${s.round.percent}%    ·    ${s.round.score} 分" else "绿色圆点代表头显位置",19,sub)
         } else if(!map) {
             Label("Lv. ${h.level}   ·   ${h.xp} XP   ·   近 7 天清洁 ${h.week(s.today)} 次",20)
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(9.dp)) {

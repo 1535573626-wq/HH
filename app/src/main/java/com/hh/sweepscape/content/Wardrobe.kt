@@ -4,11 +4,9 @@ import androidx.compose.foundation.*
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.IntOffset
@@ -35,12 +33,14 @@ internal fun Showcase(name:String,title:String,on:Boolean,width:Int,size:Int,ena
     val input=remember { MutableInteractionSource() }
     val hover by input.collectIsHoveredAsState()
     val lift by animateDpAsState(if(hover && enabled) (-5).dp else 0.dp,label="pickup")
-    val shape=RoundedCornerShape(20.dp)
     val focus=on || hover
-    val edge=if(hover) Color.White else if(on) tint else Color(0xFF3E5276)
-    Column(Modifier.width(width.dp).clip(shape).background(Brush.verticalGradient(listOf(
-        lerp(ink,tint,if(focus) .32f else .1f),Color(0xFF101B34))))
-        .border(if(focus) 2.dp else 1.dp,edge,shape)
+    val keyColor=when(tint) {
+        accent -> accent
+        plum -> plum
+        else -> lerp(ink,tint,.31f)
+    }
+    val fill=if(enabled) Color.White else Color(0xFFE9EFF3)
+    Column(Modifier.width(width.dp).card(if(width<100) 16 else 22,fill,on,hover,keyColor)
         .hoverable(input,enabled).spatialHoverEffect().semantics { selected=on; contentDescription=title }
         .clickable(enabled=enabled,interactionSource=input,indication=null,onClick=action)
         .padding(vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally) {
@@ -50,7 +50,7 @@ internal fun Showcase(name:String,title:String,on:Boolean,width:Int,size:Int,ena
                     Modifier.offset { IntOffset(0,lift.roundToPx()) }) {}
             }
         }
-        Label(if(on) "✓ $title" else title,16,if(!enabled) sub else if(on) tint else Color.White,focus)
+        Label(if(on) "✓ $title" else title,16,if(!enabled) sub else if(on) keyColor else ink,focus)
     }
 }
 
@@ -62,8 +62,14 @@ internal fun Wardrobe(s:Session,create:Boolean=false) {
     val colors=listOf(Glove.MINT,Glove.CORAL,Glove.SKY,Glove.GOLD,Glove.PUMPKIN,Glove.SNOW)
     Row(Modifier.fillMaxWidth().height(315.dp),verticalAlignment=Alignment.CenterVertically,
         horizontalArrangement=Arrangement.SpaceEvenly) {
-        Box(Modifier.size(302.dp).background(Brush.radialGradient(listOf(Color(suit.tint).copy(.36f),Color.Transparent))),
-            contentAlignment=Alignment.Center) {
+        Box(Modifier.size(302.dp),contentAlignment=Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val dye=Color(suit.tint)
+                drawCircle(lerp(Color.White,dye,.34f),size.width*.46f)
+                drawCircle(Color.White.copy(.80f),size.width*.43f,style=androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
+                drawOval(ink.copy(.10f),androidx.compose.ui.geometry.Offset(size.width*.28f,size.height*.90f),
+                    androidx.compose.ui.geometry.Size(size.width*.44f,size.height*.057f))
+            }
             HeroModel(hair,suit,244,-8f)
         }
         Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {

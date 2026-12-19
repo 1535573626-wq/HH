@@ -2,54 +2,38 @@ package com.hh.sweepscape.content
 
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.*
-import androidx.compose.foundation.interaction.*
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
-import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.Text
 import kotlinx.coroutines.delay
 import kotlin.math.ceil
 
-val accent=Color(0xFF51F5FA)
-val sub=Color(0xFFB8CFF6)
-val ink=Color(0xFF070E22)
-val tile=Color(0xFF203255)
-val glass=Brush.linearGradient(listOf(Color(0xFA123655),Color(0xF9091128),Color(0xFA211439)))
-
 @Composable
-fun Label(name:String,sz:Int=19,c:Color=Color.White,strong:Boolean=false) {
+fun Label(name:String,sz:Int=19,c:Color=ink,strong:Boolean=false) {
     Text(name,color=c,fontSize=sz.sp,fontWeight=if(strong) FontWeight.Bold else FontWeight.Normal,maxLines=1)
-}
-@Composable
-fun Chip(name:String,on:Boolean=false,action:()->Unit) {
-    val shape=RoundedCornerShape(26.dp)
-    val source=remember { MutableInteractionSource() }
-    val hovered by source.collectIsHoveredAsState()
-    val pressed by source.collectIsPressedAsState()
-    val edge=if(hovered) Color.White else if(on) Color(0xFF9BFFEE) else Color(0xFF516586)
-    val top=if(on) Color(0xFFA4FFDC) else if(hovered) Color(0xFF366596) else Color(0xFF2C4368)
-    val bottom=if(on) accent else if(hovered) Color(0xFF223E70) else Color(0xFF131F39)
-    Box(Modifier.hoverable(source).spatialHoverEffect().clip(shape)
-        .background(if(on) Color(0xFF239EAA) else Color(0xFF080F20))
-        .clickable(interactionSource=source,indication=null,onClick=action)
-        .padding(top=if(pressed) 3.dp else 0.dp,bottom=if(pressed) 0.dp else 3.dp)
-        .clip(shape).background(Brush.verticalGradient(listOf(top,bottom)))
-        .border(if(hovered) 2.dp else 1.dp,edge,shape).padding(horizontal=16.dp,vertical=10.dp),contentAlignment=Alignment.Center) {
-        Label(name,19,if(on) ink else Color.White,on)
-    }
 }
 @Composable
 fun Strip(content:@Composable RowScope.()->Unit) {
     Row(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically,content=content)
+}
+
+// A thin dark keyline follows the glyphs without covering the room.
+@Composable
+private fun TimerLine(value:String,size:Int) {
+    Box {
+        val style=TextStyle(fontWeight=FontWeight.Bold,fontSize=size.sp)
+        Text(value,color=ink,style=style.copy(drawStyle=Stroke(width=3.5f)))
+        Text(value,color=Color.White,style=style,modifier=Modifier.clearAndSetSemantics {})
+    }
 }
 
 @Composable
@@ -59,11 +43,8 @@ fun Timer(s:Session) {
     LaunchedEffect(s.page,s.paused) { while(true) { time=s.elapsedSeconds(); delay(250) } }
     Column(Modifier.size(240.dp,98.dp),horizontalAlignment=Alignment.CenterHorizontally,
         verticalArrangement=Arrangement.Center) {
-        val shadow=androidx.compose.ui.graphics.Shadow(Color.Black,androidx.compose.ui.geometry.Offset(1f,2f),6f)
-        val style=androidx.compose.ui.text.TextStyle(shadow=shadow,fontWeight=FontWeight.Bold)
-        Text(if(s.paused) "已暂停" else if(s.holding) "扫头估算" else if(s.page==Page.PLAY && s.practice) "清洁练习" else s.page.label,
-            color=Color.White,fontSize=22.sp,style=style)
-        Text(clockText(time),color=Color.White,fontSize=35.sp,style=style)
+        TimerLine(if(s.paused) "已暂停" else if(s.holding) "扫头估算" else if(s.page==Page.PLAY && s.practice) "清洁练习" else s.page.label,22)
+        TimerLine(clockText(time),35)
     }
 }
 @Composable
@@ -73,8 +54,7 @@ fun Radar(s:Session) {
         return
     }
     s.revision
-    Column(Modifier.size(232.dp,264.dp).clip(RoundedCornerShape(26.dp)).background(ink.copy(.90f))
-        .border(1.dp,accent.copy(.65f),RoundedCornerShape(26.dp)).padding(14.dp),
+    Column(Modifier.size(232.dp,264.dp).panel(30).padding(14.dp),
         verticalArrangement=Arrangement.SpaceBetween) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
             Label(if(s.rehearsal) "示例地图" else if(s.simulatedDevice) "模拟地图" else "房间地图",17,sub,true)
@@ -83,7 +63,7 @@ fun Radar(s:Session) {
         Field(s,Area.FLOOR,Modifier.fillMaxWidth().height(154.dp),true,true)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
             if(s.holding) Label(s.gripHint,14,accent,true)
-            else if(s.page==Page.PLAY && s.mask.gap!=null) Label("金环指示漏扫处",14,Color(0xFFFFDF8D),true)
+            else if(s.page==Page.PLAY && s.mask.gap!=null) Label("金环指示漏扫处",14,copper,true)
             else if(s.page==Page.PLAY) {
                 Label(s.mask.surface.area.title,17)
                 Label("× ${s.round.combo}  连击",17,accent)
@@ -96,9 +76,7 @@ fun Radar(s:Session) {
 private fun Play(s:Session) {
     s.revision
     Label("${s.round.percent}%   已清除",36,accent,true)
-    Box(Modifier.width(450.dp).height(8.dp).background(tile)) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(s.round.percent/100f).background(accent))
-    }
+    Progress(s.round.percent/100f)
     val area=s.mask.surface.area
     val dirt=s.mask.dirt
     val activeTool=s.holding || s.useTracker
@@ -198,7 +176,7 @@ private fun Setup(s:Session) {
                 val active=current==area
                 val checked=area in s.choices
                 Showcase(area.name.lowercase(),if(area==Area.WINDOW) "玻璃" else area.title,checked,112,64,
-                    tint=if(active) accent else Color(0xFFA2AFFF)) {
+                    tint=if(active) accent else plum) {
                     if(active && checked && s.choices.size>1) {
                         s.choices=s.choices-area
                         current=s.choices.keys.first()
@@ -283,7 +261,7 @@ private fun Design(s:Session) {
 private fun Studio(s:Session) {
     Row(Modifier.fillMaxWidth().height(408.dp),horizontalArrangement=Arrangement.spacedBy(36.dp),verticalAlignment=Alignment.CenterVertically) {
         Field(s,if(s.page==Page.PLAY) s.mask.surface.area else Area.FLOOR,
-            Modifier.size(364.dp,336.dp).clip(RoundedCornerShape(24.dp)),true)
+            Modifier.size(364.dp,336.dp),true)
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(if(s.page==Page.SETUP) 10.dp else 16.dp)) {
             when(s.page) {
                 Page.PLAY -> Play(s)
@@ -296,7 +274,7 @@ private fun Studio(s:Session) {
 
 @Composable
 private fun Scan(s:Session) {
-    Label(when(s.scanFrom) { Page.CREATE -> "要为 ${s.name} 扫描地图吗？"; Page.ORGANIZE -> "复扫房间"; else -> "定位房间" },32,Color.White,true)
+    Label(when(s.scanFrom) { Page.CREATE -> "要为 ${s.name} 扫描地图吗？"; Page.ORGANIZE -> "复扫房间"; else -> "定位房间" },32,ink,true)
     Label(when {
         s.heroes.isEmpty() -> "第一位英雄需要先完成房间扫描"
         s.reuse -> "可以沿用当前房间，也可以扫描新房间"
@@ -313,36 +291,41 @@ private fun Scan(s:Session) {
 
 @Composable
 private fun Settings(s:Session) {
-    Strip {
-        for(i in 0..2) Chip("房间 ${i+1}",i==s.roomSlot) { s.selectRoom(i) }
-        Chip("重新扫描房间",true) { s.askScan() }
+    Row(Modifier.fillMaxWidth().height(370.dp),horizontalArrangement=Arrangement.spacedBy(26.dp)) {
+        Column(Modifier.weight(1f).fillMaxHeight(),verticalArrangement=Arrangement.SpaceBetween) {
+            Label("房间与操作",23,ink,true)
+            Strip { for(i in 0..2) Chip("房间 ${i+1}",i==s.roomSlot) { s.selectRoom(i) } }
+            Preference("手势追踪",s.tracked) {
+                if(s.tracked) { s.tracked=false; s.message="" } else s.request=HAND
+            }
+            Preference("手套光甲",s.showGlove) { s.toggleGlove() }
+            Preference("全地面透视",s.fullFloor) { s.toggleFloor() }
+            Strip {
+                Chip("重新扫描房间",true) { s.askScan() }
+                Chip("切换角色") { s.changePage(Page.ROLES) }
+            }
+        }
+        Column(Modifier.weight(1f).fillMaxHeight(),verticalArrangement=Arrangement.SpaceBetween) {
+            Label("声音与显示",23,ink,true)
+            Preference("大厅音乐",s.music) { s.toggleEffects("music") }
+            Preference("收工音效",s.recapSound) { s.toggleEffects("recapSound") }
+            Preference("光效过渡",s.themeFade) { s.toggleEffects("fade") }
+            Preference("换景手势",s.themeSwipe) { s.toggleEffects("swipe") }
+            Preference("低头回顾",s.recapBody) { s.toggleEffects("recapBody") }
+        }
     }
-    Strip {
-        Chip("大厅音乐",s.music) { s.toggleEffects("music") }
-        Chip("光效过渡",s.themeFade) { s.toggleEffects("fade") }
-        Chip("换景手势",s.themeSwipe) { s.toggleEffects("swipe") }
-        Chip("低头回顾",s.recapBody) { s.toggleEffects("recapBody") }
-        Chip("收工音效",s.recapSound) { s.toggleEffects("recapSound") }
-    }
-    Chip(if(s.fullFloor) "作业视野 · 全地面透视" else "作业视野 · 旋钮调节",s.fullFloor) { s.toggleFloor() }
-    Chip("切换角色") { s.changePage(Page.ROLES) }
-    Chip(if(s.showGlove) "隐藏手套光甲" else "显示手套光甲",s.showGlove) { s.toggleGlove() }
-    Chip(if(s.tracked) "关闭手势" else "启用手势",s.tracked) {
-        if(s.tracked) { s.tracked=false; s.message="" } else s.request=HAND
-    }
-    Label("全地面透视在清洁和整理中保留完整地面，旋钮调节可切换沉浸度。",18,sub)
-    Label("清洁与整理前请调低沉浸度。角色资料只保存在这台设备上。",18,sub)
+    Label(if(s.fullFloor) "清洁和整理时保持地面透视。关闭后可用旋钮调整沉浸度。" else
+        "旋钮调节已启用。清洁和整理前请确认看得清真实环境。",18,sub)
 }
 
 @Composable
 private fun Modal(s:Session) {
     val activity=LocalActivity.current
-    Column(Modifier.width(710.dp).clip(RoundedCornerShape(38.dp)).background(glass)
-        .border(2.dp,sub.copy(.35f),RoundedCornerShape(38.dp)).padding(42.dp),
+    Column(Modifier.width(710.dp).panel(42).padding(42.dp),
         horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(24.dp)) {
         when(s.dialog) {
             Dialog.REPLACE_IDEAL -> {
-                Label(if(s.design) "把试摆方案设为整理目标？" else "用这次扫描更新理想房间？",29,Color.White,true)
+                Label(if(s.design) "把试摆方案设为整理目标？" else "用这次扫描更新理想房间？",29,ink,true)
                 Label("之前保存的家具位置会被替换。",20,sub)
                 Strip {
                     Chip("取消") { s.dialog=null }
@@ -350,14 +333,14 @@ private fun Modal(s:Session) {
                 }
             }
             Dialog.EXIT -> {
-                Label("要退出 House Hero 吗？",30,Color.White,true)
+                Label("要退出 House Hero 吗？",30,ink,true)
                 Strip {
                     Chip("取消") { s.dialog=null }
-                    Chip("退出",true) { activity?.finishAndRemoveTask() }
+                    Chip("退出",destructive=true) { activity?.finishAndRemoveTask() }
                 }
             }
             Dialog.LEAVE -> {
-                Label("${s.page.label}  ·  已暂停",30,Color.White,true)
+                Label("${s.page.label}  ·  已暂停",30,ink,true)
                 val covered=!s.design && s.coverage>50
                 if(covered) Label("向左转动旋钮，恢复透视后继续",18,accent)
                 Strip {
@@ -365,19 +348,19 @@ private fun Modal(s:Session) {
                     if(s.hasProgress && !s.design) Chip("结束并总结") {
                         if(s.page==Page.PLAY) s.finishCleaning() else s.finishSorting()
                     }
-                    Chip("退出模式") { s.leaveMode() }
+                    Chip("退出模式",destructive=true) { s.leaveMode() }
                 }
             }
             Dialog.DISCARD -> {
-                Label(if(s.design) "保存到${s.planTitle}？" else "放弃本次未结算进度？",28,Color.White,true)
+                Label(if(s.design) "保存到${s.planTitle}？" else "放弃本次未结算进度？",28,ink,true)
                 Strip {
                     Chip("取消") { s.dialog=Dialog.LEAVE }
                     if(s.design) Chip("保存并退出",true) { s.requestSave(exit=true) }
-                    Chip("放弃并退出") { s.leaveMode(true) }
+                    Chip("放弃并退出",destructive=true) { s.leaveMode(true) }
                 }
             }
             Dialog.OVERWRITE,Dialog.OVERWRITE_AND_EXIT -> {
-                Label("替换${s.roomTitle}的${s.planTitle}？",28,Color.White,true)
+                Label("替换${s.roomTitle}的${s.planTitle}？",28,ink,true)
                 Label("此方案已有存档。取消后可以另选空位保存。",19,sub)
                 Strip {
                     Chip("取消",true) { s.back() }
@@ -386,7 +369,7 @@ private fun Modal(s:Session) {
             }
             Dialog.HOLIDAY -> Festival.on(s.today)?.let { event->
                 HeroModel(s.hero.face,event.glove,178)
-                Label("${event.title}快乐，${s.hero.name}！",28,Color(event.glove.tint),true)
+                Label("${event.title}快乐，${s.hero.name}！",28,if(event.glove==Glove.PUMPKIN) copper else accent,true)
                 Label("今日登录礼「${event.glove.title}」套装和手套已加入衣柜。",20)
                 Strip {
                     Chip("稍后再试") { s.dialog=null }
@@ -396,7 +379,7 @@ private fun Modal(s:Session) {
             Dialog.ENCOURAGE -> {
                 HeroModel(s.hero.face,s.hero.glove,154)
                 Label(if(s.earned>0) "Lv. ${s.hero.level}    +${s.earned} XP" else "今天也迈出了一步",24,accent,true)
-                Text(s.encouragement,color=Color.White,fontSize=24.sp,fontWeight=FontWeight.Bold)
+                Text(s.encouragement,color=ink,fontSize=24.sp,fontWeight=FontWeight.Bold)
                 Chip("回到大厅",true) { s.back() }
             }
             null -> Unit
@@ -409,16 +392,17 @@ fun Dock(s:Session) {
     Box(Modifier.size(644.dp,106.dp),contentAlignment=Alignment.Center) {
         if(!s.compact || s.dialog!=null) return@Box
         if(s.page==Page.LOBBY) Box(Modifier.fillMaxSize()
-            .background(ink).padding(horizontal=16.dp,vertical=6.dp),contentAlignment=Alignment.Center) {
+            .panel(44).padding(horizontal=16.dp,vertical=6.dp),contentAlignment=Alignment.Center) {
             Strip {
                 Chip("返回大厅") { s.compact=false }
                 Chip(s.realm.title+"  ›",true) { s.nextTheme() }
                 Label("旋钮  ${s.coverage}%",20,accent,true)
             }
-        } else Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        } else Column(Modifier.panel(30).padding(horizontal=10.dp,vertical=6.dp),
+            horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {
             s.revision
             if(s.design) {
-                Box(Modifier.background(ink,RoundedCornerShape(16.dp)).padding(8.dp)) {
+                Box(Modifier.padding(horizontal=10.dp,vertical=4.dp)) {
                     Label(s.pick?.let { if(s.canPlace(it.index,it.landing(s.layout[it.index]))) "可放置   ·   松开右手确认" else "无法放置   ·   移向空地" }
                         ?: when {
                             s.layout.isEmpty() -> "未找到可试摆的家具，请重新扫描"
@@ -452,7 +436,7 @@ fun Dock(s:Session) {
                     Chip("校准") { s.grip(true) }
                 }
             } else if(s.playing && !s.simulatedDevice && s.round.remaining==s.round.total) {
-                Box(Modifier.clip(RoundedCornerShape(18.dp)).background(ink.copy(.92f))
+                Box(Modifier
                     .padding(horizontal=18.dp,vertical=6.dp)) {
                     Label(when {
                         s.tool!=null -> "扫头贴地，按住右手柄侧握键直推"
@@ -510,25 +494,21 @@ fun Deck(s:Session) {
         if(s.scanning) {
             val progress=s.scanTicks/(s.scanDuration*4f)
             s.scanFloor?.let { floor->
-                Column(Modifier.align(Alignment.Center).width(386.dp).clip(RoundedCornerShape(26.dp))
-                    .background(ink.copy(.90f)).padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                Column(Modifier.align(Alignment.Center).width(386.dp).panel(30).padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                     Label(if(s.scanTicks<32) "01    房间轮廓" else "02    识别家具",20,accent,true)
                     ScanOutline(floor)
                     Label("已扫范围   %.1f × %.1f m".format(floor.width,floor.depth),17,sub)
                 }
             }
-            Column(Modifier.align(Alignment.BottomCenter).width(720.dp).clip(RoundedCornerShape(34.dp))
-                .background(glass).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp),
+            Column(Modifier.align(Alignment.BottomCenter).width(720.dp).panel(34).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp),
                 horizontalAlignment=Alignment.CenterHorizontally) {
                 Strip {
-                    Label("扫描房间    ${s.scanDuration-s.scanTicks/4}s",23,Color.White,true)
+                    Label("扫描房间    ${s.scanDuration-s.scanTicks/4}s",23,ink,true)
                     Label("已接收 ${s.scanMeshes.size} 块网格",18,accent)
                     Chip("取消") { s.back() }
                     if(s.scanTicks>=32 && s.scanFloor!=null && progress<1f) Chip("完成扫描",true) { s.finishRequested=true }
                 }
-                Box(Modifier.fillMaxWidth().height(6.dp).background(tile)) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(progress).background(accent))
-                }
+                Progress(progress)
                 Label(s.message,19,sub)
             }
             return@Box
@@ -539,9 +519,7 @@ fun Deck(s:Session) {
         else if(s.page==Page.LOBBY) {
             if(s.environments) Environment(s)
         } else if(!s.compact) {
-            val shape=RoundedCornerShape(38.dp,38.dp,38.dp,12.dp)
-            val panel=Modifier.clip(shape).background(glass).border(1.dp,sub.copy(.45f),shape)
-            Column(Modifier.fillMaxWidth().height(622.dp).then(panel).padding(34.dp),
+            Column(Modifier.width(1006.dp).height(642.dp).panel(44).padding(horizontal=32.dp,vertical=26.dp),
                 verticalArrangement=Arrangement.SpaceBetween,horizontalAlignment=Alignment.CenterHorizontally) {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
                     Chip(if(s.request.isEmpty()) "‹  返回" else "取消") { s.back() }
@@ -551,7 +529,7 @@ fun Deck(s:Session) {
                         Page.PLAY,Page.SETUP -> OpenWindow(true)
                         else -> Unit
                     }
-                    Label((if(s.rehearsal) "示例地图   ·   " else "")+s.page.label,24,sub,true)
+                    Label((if(s.rehearsal) "示例地图   ·   " else "")+s.page.label,24,ink,true)
                 }
                 when(s.page) {
                     Page.ROLES -> Roles(s)

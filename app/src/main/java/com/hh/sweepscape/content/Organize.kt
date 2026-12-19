@@ -1,11 +1,9 @@
 package com.hh.sweepscape.content
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
@@ -15,8 +13,8 @@ import com.pico.spatial.core.ecs.resource.*
 import com.pico.spatial.core.math.*
 import kotlin.math.*
 
-private val amber=Color(0xFFFFB261)
-private val blue=Color(0xFF91DFFF)
+private val amber=copper
+private val blue=Color(0xFF125CC7)
 
 fun DrawScope.drawComparison(s:Session,f:Surface) {
     val a=s.arrangement
@@ -39,9 +37,9 @@ fun DrawScope.drawComparison(s:Session,f:Surface) {
         val to=at(change.before!!.center)
         val v=to-from
         val n=v/max(1f,v.getDistance())
-        drawLine(Color.White,from,to,3f)
+        drawLine(ink,from,to,3f)
         for(sign in listOf(-1,1))
-            drawLine(Color.White,to,to-n*12f+Offset(-n.y,n.x)*(sign*7f),3f)
+            drawLine(ink,to,to-n*12f+Offset(-n.y,n.x)*(sign*7f),3f)
     }
     s.selection?.let { outline(Footprint(Area.CHAIR,it.x-origin.x,it.z-origin.z,it.width,it.depth,it.y),amber,true) }
 }
@@ -113,13 +111,13 @@ fun Organize(s:Session) {
     val change=a.change
     Row(Modifier.fillMaxWidth().height(408.dp),horizontalArrangement=Arrangement.spacedBy(34.dp),verticalAlignment=Alignment.CenterVertically) {
         Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            Field(s,Area.FLOOR,Modifier.size(382.dp,326.dp).clip(RoundedCornerShape(28.dp)),true)
+            Field(s,Area.FLOOR,Modifier.size(382.dp,326.dp),true)
             Label(if(a.example) "示例对比   ·   不保存数据" else "本次扫描   ·   ${plan.items.size} 件家具",18,sub)
         }
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(18.dp)) {
             when {
                 a.annotation!=null -> {
-                    Label("在图上框出家具",28,Color.White,true)
+                    Label("在图上框出家具",28,ink,true)
                     Label("选择类型，再拖动左图标记实际占地。",18,sub)
                     Area.entries.filter { it.movable }.chunked(3).forEach { group->
                         Strip { group.forEach { kind->Chip(kind.title,kind==a.annotation) { a.annotation=kind } } }
@@ -127,7 +125,7 @@ fun Organize(s:Session) {
                     Chip("取消标记") { a.annotation=null; s.selection=null }
                 }
                 a.ideal==null -> {
-                    Label("留下家的理想布局",30,Color.White,true)
+                    Label("留下家的理想布局",30,ink,true)
                     Label(if(plan.items.isEmpty()) "没识别到家具，可以补标或重新扫描。" else "核对地图，确认现在是你想保留的布局。",19,sub)
                     Label("未发现明显离排椅子。可在设计中指定整理目标。",18,sub)
                     Strip {
@@ -136,7 +134,7 @@ fun Organize(s:Session) {
                     }
                 }
                 !a.confirmed -> {
-                    Label(if(a.fits) "核对房间朝向" else "房间尺寸不一致",28,Color.White,true)
+                    Label(if(a.fits) "核对房间朝向" else "房间尺寸不一致",28,ink,true)
                     Label(if(a.fits) "蓝色虚线是原位。请确认房间和朝向一致。" else "尝试旋转原图或重新扫描完整地面。",18,sub)
                     Strip {
                         Chip("旋转 90°") { a.rotate() }
@@ -154,7 +152,7 @@ fun Organize(s:Session) {
                             Difference.EXTRA -> "本次新发现"
                             Difference.UNSEEN -> "这次没有扫到"
                             Difference.UNCERTAIN -> "同类位置待核对"
-                        },28,Color.White,true)
+                        },28,ink,true)
                         val problem=change.guideProblem(s.room.origin,plan.items)
                         Label(problem ?: when(change.kind) {
                             Difference.MOVED -> if(a.inferred) "按同排椅子建议，先确认目标空闲。" else "橙色为当前位置，蓝色虚线框为目标。"

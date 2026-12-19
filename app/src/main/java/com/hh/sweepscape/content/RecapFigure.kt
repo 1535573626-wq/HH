@@ -28,15 +28,19 @@ internal fun Set<Chore>.muscles()=buildSet {
     if(this@muscles.any { it==Chore.MOP || it==Chore.SWEEP || it==Chore.TIDY }) add(Muscle.LEG)
 }
 
+internal fun Session.recapMuscles():Set<Muscle> {
+    if(motionTime<=0) return emptySet()
+    return when {
+        sortingResult -> setOf(Chore.TIDY)
+        isPreview -> round.reference.keys
+        else -> round.work.keys
+    }.muscles()
+}
+
 @Composable
 internal fun RecapFigure(s:Session) {
     val file=runner(s.hero.face,s.hero.glove)
-    val chores=when {
-        s.motionTime<=0 -> emptySet()
-        s.sortingResult -> setOf(Chore.TIDY)
-        s.isPreview -> s.round.reference.keys
-        else -> s.round.work.keys
-    }
+    val muscles=s.recapMuscles()
     val size=LocalPhysicalLengthConverter.current.dpToLength(398.dp,LengthUnit.Meters)
     var failed by remember { mutableStateOf(false) }
     if(failed) { BodyMap(s); return }
@@ -47,7 +51,7 @@ internal fun RecapFigure(s:Session) {
         parent=group
     })
     val root=parent ?: return
-    LaunchedEffect(root,file) {
+    LaunchedEffect(root,file,muscles) {
         val glow=MeshResource.createSphere(.5f)
         val materials=mutableListOf<UnlitMaterial>()
         try {
@@ -58,7 +62,7 @@ internal fun RecapFigure(s:Session) {
             }
             val model=Entity.loadSuspend("asset://mini/$file.glb")
             root.addChild(model)
-            for(part in chores.muscles()) {
+            for(part in muscles) {
                 val mat=UnlitMaterial.create(BlendingMode.TRANSPARENT)
                 materials+=mat
                 mat.setBaseColor(if(part==Muscle.LEG) Color4(.12f,1f,.85f,1f) else Color4(1f,.58f,.08f,1f))

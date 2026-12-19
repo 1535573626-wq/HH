@@ -17,26 +17,15 @@ import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import kotlinx.coroutines.delay
 import kotlin.math.*
 
-private val orange=Color(0xFFFFB86D)
-private val ice=Color(0xFF94F8EB)
-private val lilac=Color(0xFFC1ADFF)
+private val orange=copper
+private val ice=accent
+private val lilac=plum
 private val capsule=RoundedCornerShape(24.dp)
 
 @Composable
 private fun Dashboard(content:@Composable ColumnScope.()->Unit) {
-    val shape=RoundedCornerShape(46.dp)
-    Box(Modifier.size(998.dp,638.dp).clip(shape).background(
-        Brush.linearGradient(listOf(Color(0xFF172D48),Color(0xFF080F25),Color(0xFF141637)))))
-    {
-        Canvas(Modifier.fillMaxSize()) {
-            val u=size.width/998f
-            val p=Offset(764*u,205*u)
-            drawCircle(Brush.radialGradient(listOf(Color(0x44224FD8),Color.Transparent),p,350*u),350*u,p)
-            drawLine(Brush.horizontalGradient(listOf(Color.Transparent,ice,Color.Transparent)),Offset(90*u,2*u),Offset(933*u,2*u),4*u)
-        }
-        Column(Modifier.fillMaxSize().border(1.dp,Color(0xFF516489),shape).padding(horizontal=36.dp,vertical=25.dp),
-            verticalArrangement=Arrangement.SpaceBetween,content=content)
-    }
+    Column(Modifier.size(998.dp,638.dp).panel(44).padding(horizontal=36.dp,vertical=25.dp),
+        verticalArrangement=Arrangement.SpaceBetween,content=content)
 }
 
 @Composable
@@ -44,7 +33,7 @@ private fun Meter(value:Float,c:Color,modifier:Modifier) {
     Canvas(modifier.height(10.dp)) {
         val w=size.width
         val h=size.height
-        drawRoundRect(Color.White.copy(.12f),cornerRadius=CornerRadius(h))
+        drawRoundRect(tile,cornerRadius=CornerRadius(h))
         if(value>0) drawRoundRect(Brush.horizontalGradient(listOf(c.copy(.58f),c)),size=Size(w*value.coerceIn(0f,1f),h),cornerRadius=CornerRadius(h))
     }
 }
@@ -53,8 +42,9 @@ private fun Meter(value:Float,c:Color,modifier:Modifier) {
 internal fun BodyMap(s:Session) {
     var tick by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) { while(true) { tick+=.13f; delay(55) } }
+    val muscles=s.recapMuscles()
     val body=ImageBitmap.imageResource(R.drawable.motion_body)
-    Box(Modifier.size(318.dp,356.dp),contentAlignment=Alignment.Center) {
+    Box(Modifier.size(318.dp,356.dp).panel(30),contentAlignment=Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val u=size.width/318f
             fun p(x:Int,y:Int)=Offset(x*u,y*u)
@@ -70,10 +60,11 @@ internal fun BodyMap(s:Session) {
                 dstSize=androidx.compose.ui.unit.IntSize((220*u).roundToInt(),(330*u).roundToInt()),filterQuality=FilterQuality.High)
             val pulse=.5f+.5f*sin(tick)
             for((x,y) in listOf(126 to 70,192 to 70,106 to 131,212 to 131)) {
+                if((if(y==70) Muscle.SHOULDER else Muscle.ARM) !in muscles) continue
                 val r=(17+9*pulse)*u
                 drawCircle(Brush.radialGradient(listOf(orange.copy(.48f*pulse),Color.Transparent),p(x,y),r),r,p(x,y))
             }
-            if(s.sortingResult || s.activityType==Chore.MOP || s.activityType==Chore.SWEEP) {
+            if(Muscle.LEG in muscles) {
                 for(x in listOf(139,178)) {
                     val c=p(x,216)
                     val r=(17f+6*pulse)*u
@@ -81,23 +72,27 @@ internal fun BodyMap(s:Session) {
                 }
                 drawLine(ice,p(139,216),p(61,243),u*1.4f)
             }
-            for((a,b) in listOf(p(126,70) to p(65,45),p(212,131) to p(261,168))) {
+            fun pointer(a:Offset,b:Offset) {
                 drawLine(orange,a,b,u*1.4f)
                 drawCircle(orange,3.8f*u,a)
                 drawCircle(orange.copy(.65f),u*(6+4*pulse),a,style=Stroke(u))
             }
+            if(Muscle.SHOULDER in muscles) pointer(p(126,70),p(65,45))
+            if(Muscle.ARM in muscles) pointer(p(212,131),p(261,168))
         }
-        if(s.sortingResult || s.activityType==Chore.MOP || s.activityType==Chore.SWEEP) LabelAt("大腿",10,234)
-        LabelAt("肩部",9,12)
-        LabelAt("前臂",231,166)
-        Box(Modifier.align(Alignment.BottomCenter)) { Label("可能参与的肌群",16,sub) }
+        if(Muscle.LEG in muscles) LabelAt("大腿",10,234)
+        if(Muscle.SHOULDER in muscles) LabelAt("肩部",9,12)
+        if(Muscle.ARM in muscles) LabelAt("前臂",231,166)
+        Box(Modifier.align(Alignment.BottomCenter).padding(bottom=5.dp)) {
+            Label(if(muscles.isEmpty()) "暂无有效运动记录" else "可能参与的肌群",16,sub)
+        }
     }
 }
 
 @Composable
 private fun BoxScope.LabelAt(text:String,x:Int,y:Int) {
     Box(Modifier.align(Alignment.TopStart).offset(x.dp,y.dp).clip(capsule)
-        .background(Color(0xFF432D27)).padding(horizontal=13.dp,vertical=5.dp)) { Label(text,17,orange,true) }
+        .background(Color(0xFFFFE7CF)).padding(horizontal=13.dp,vertical=5.dp)) { Label(text,17,orange,true) }
 }
 
 @Composable
@@ -124,12 +119,12 @@ fun Results(s:Session) {
         Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.SpaceEvenly,
             verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.width(374.dp).height(488.dp),verticalArrangement=Arrangement.SpaceBetween) {
-                Label("总结",43,Color.White,true)
+                Label("总结",43,ink,true)
                 Column {
                     Label("用时",20,ice,true)
-                    Label(clockText(s.elapsedSeconds()),64,Color.White,true)
+                    Label(clockText(s.elapsedSeconds()),64,ink,true)
                 }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(.13f)))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(rule))
                 Column {
                     Label(if(s.isPreview) "热量参考  ·  练习" else "估计消耗",20,orange,true)
                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
@@ -145,13 +140,16 @@ fun Results(s:Session) {
             Box(Modifier.size(472.dp),contentAlignment=Alignment.Center) {
                 Canvas(Modifier.fillMaxSize()) {
                     val u=size.width/472f
-                    val color=Color(s.hero.glove.tint)
-                    drawCircle(Brush.radialGradient(listOf(color.copy(.34f),Color.Transparent)))
+                    val dye=Color(s.hero.glove.tint)
+                    val color=lerp(ink,dye,.48f)
+                    drawCircle(lerp(Color.White,dye,.25f),size.width*.46f)
+                    drawCircle(Brush.radialGradient(listOf(Color.White.copy(.6f),Color.Transparent)))
+                    drawCircle(Color.White.copy(.86f),size.width*.44f,style=Stroke(3*u))
                     for(i in 0..1) {
                         val radius=(167+i*18)*u
                         drawArc(color.copy(.33f-.14f*i),189f+i*28f,224f,false,
                             center-Offset(radius,radius),Size(radius*2,radius*2),style=Stroke(1.8f*u))
-                        drawOval(ice.copy(.72f-.39f*i),Offset((122-i*32)*u,(437-i*5)*u),
+                        drawOval(color.copy(.66f-.36f*i),Offset((122-i*32)*u,(437-i*5)*u),
                             Size((228+i*64)*u,(28+i*10)*u),style=Stroke(1.9f*u))
                     }
                     for(i in 0..43) {
@@ -174,11 +172,11 @@ private fun Week(s:Session) {
     val ms=week.sumOf { it.ms }
     val longest=week.maxOf { it.ms }.coerceAtLeast(60000)
     Row(Modifier.fillMaxWidth().height(336.dp),horizontalArrangement=Arrangement.spacedBy(22.dp)) {
-        Column(Modifier.weight(1f).fillMaxHeight().clip(capsule).background(tile.copy(.64f)).padding(24.dp),
+        Column(Modifier.weight(1f).fillMaxHeight().card().padding(24.dp),
             verticalArrangement=Arrangement.SpaceBetween) {
             Label("最近 7 天  /  真实家务",21,ice,true)
             Row(Modifier.fillMaxWidth()) {
-                Value("活动时间",decimal(ms/60000.0),"分钟",Color.White,Modifier.weight(1f))
+                Value("活动时间",decimal(ms/60000.0),"分钟",ink,Modifier.weight(1f))
                 Value("估计消耗",energyText(week.sumOf { it.kcal }),"kcal",orange,Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
@@ -186,7 +184,7 @@ private fun Week(s:Session) {
                     Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(7.dp)) {
                         val c=if(i==6) ice else lilac
                         Label(if(d.sessions==0) "·" else decimal(d.ms/60000.0),15,if(d.sessions==0) sub else c)
-                        Box(Modifier.size(28.dp,84.dp).clip(capsule).background(ink.copy(.65f)),contentAlignment=Alignment.BottomCenter) {
+                        Box(Modifier.size(28.dp,84.dp).clip(capsule).background(tile),contentAlignment=Alignment.BottomCenter) {
                             if(d.ms>0) Box(Modifier.fillMaxWidth().fillMaxHeight((d.ms.toFloat()/longest).coerceAtLeast(.06f))
                                 .clip(capsule).background(Brush.verticalGradient(listOf(c,c.copy(.35f)))))
                         }
@@ -195,9 +193,9 @@ private fun Week(s:Session) {
                 }
             }
         }
-        Column(Modifier.width(348.dp).fillMaxHeight().clip(capsule).background(Color(0xFF212546)).padding(24.dp),
+        Column(Modifier.width(348.dp).fillMaxHeight().card(base=Color(0xFFF2F0FF)).padding(24.dp),
             verticalArrangement=Arrangement.SpaceBetween) {
-            Label("我的七天目标",21,Color.White,true)
+            Label("我的七天目标",21,ink,true)
             Strip { Chip("−") { s.weeklyGoal(-5) }; Label("${h.weeklyMinutes} 分钟",23,ice,true); Chip("＋") { s.weeklyGoal(5) } }
             Meter(ms/60000f/h.weeklyMinutes,ice,Modifier.fillMaxWidth())
             Label(if(ms>=h.weeklyMinutes*60000L) "目标达成，今天也可以好好休息" else "从最顺手的一小块开始",17,sub)
@@ -214,7 +212,7 @@ fun History(s:Session) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
             Strip { Chip("‹  返回") { s.back() }; HeroModel(h.face,h.glove,80)
                 Column {
-                    Label("${h.name}   Lv. ${h.level}",25,Color.White,true)
+                    Label("${h.name}   Lv. ${h.level}",25,ink,true)
                     Label("实景清洁 ${h.cleaned} 次   ·   整理 ${h.sorted} 件   ·   ${h.xp} XP",17,sub)
                 }
             }
@@ -228,7 +226,7 @@ fun History(s:Session) {
             1 -> Column(Modifier.fillMaxWidth().height(336.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 if(h.records.isEmpty()) Label("完成第一次家务后，记录会出现在这里。",19,sub)
                 h.records.forEach { line->
-                    Row(Modifier.fillMaxWidth().clip(capsule).background(tile.copy(.6f)).padding(17.dp),horizontalArrangement=Arrangement.spacedBy(20.dp)) {
+                    Row(Modifier.fillMaxWidth().card(19).padding(17.dp),horizontalArrangement=Arrangement.spacedBy(20.dp)) {
                         Label(line.take(10),18,ice,true)
                         Label(line.drop(10).trim(),18)
                     }

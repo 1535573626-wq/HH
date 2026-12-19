@@ -6,13 +6,17 @@
 
 Android Kotlin、Compose、PICO Spatial SDK 6.2.8。安装名 House Hero，包名 `com.hh.sweepscape`。[三维版验收、模型清单与真机待验项](docs/3d-check.md) · [截止前已验证的源码](https://github.com/1535573626-wq/HH/tree/a9521d072caec51edbdfee0514d0ecb97c92c782) · [早期实测](docs/fitness.md)
 
-| 满地落叶 | 同机位扫过一条 |
+| 大厅 | 自定义清洁 |
 | --- | --- |
-| ![清扫前](docs/screens/sprint/before.jpg) | ![清扫后](docs/screens/sprint/after.jpg) |
+| ![清洁、整理和设计入口](docs/screens/daylight/lobby.jpg) | ![房间地图、清洁工具与污渍选择](docs/screens/daylight/setup.jpg) |
+| 满地落叶 | 同机位扫过一条 |
+| ![清扫前](docs/screens/daylight/before.jpg) | ![清扫后](docs/screens/daylight/after.jpg) |
 | 发型和服装 | 同一角色的运动总结 |
-| ![衣柜](docs/screens/sprint/wardrobe.jpg) | ![运动总结](docs/screens/sprint/recap.jpg) |
+| ![衣柜](docs/screens/daylight/wardrobe.jpg) | ![运动总结](docs/screens/daylight/recap.jpg) |
 
-上图来自 PICO 模拟器的房间扫描和清洁练习。扫过一条就可以收工，点「继续」查看本次鼓励。练习热量只作参考，不增加真实活动周报、经验和连续天数。
+以上为 PICO 模拟器截图。[角色选择](docs/screens/daylight/roles.jpg) · [设置](docs/screens/daylight/settings.jpg) · [暂停与退出](docs/screens/daylight/pause.jpg) · [低头查看肌群](docs/screens/daylight/glance.jpg)
+
+扫描后，在「自定义清洁」里选择区域和污渍。浅色卡片上带勾的选项已选中。扫过一条就可以收工，点「继续」查看本次鼓励。练习热量只作参考，不增加真实活动周报、经验和连续天数。
 
 ## 上手
 
@@ -30,7 +34,7 @@ Android Kotlin、Compose、PICO Spatial SDK 6.2.8。安装名 House Hero，包�
 - **整理**　真机进入时先扫描。未保存理想房间时，检查桌边是否有明显离排的同类椅子。未识别桌子时，也会检查三把同类椅子是否构成一个有明确空位的四座队列。核对建议，查看橙色现位和蓝色目标框，现实归位后复扫。也可在房间整齐时「保存理想房间」，之后扫描对比位置。误识别可「补标家具」。不判断零碎物品或真实卫生程度。
 - **设计**　原地全景试摆，默认只显示窄工具条。桌、椅、沙发、床、柜、盆栽均可作为候选，最多 32 件。允许眼动后注视家具，亮起青色角框再右手捏住并平移，左手每次捏合旋转 90°。绿框可放，红框冲突，松手确认。未授权时用头向。展开「布局」可微调、保存和载入方案，并把实测家具方案设为整理目标。
 - **暂停**　三个模式都可以暂停和退出。清洁或整理有进度时可选「结束并总结」，放弃前会请求确认。设计暂停会放回手中的家具，退出时可以另存或放弃，替换已有方案前还需确认。
-- **收工**　总结显示用时、估计热量和当前装扮的小人。按任务类型在小人身上标出可能参与的肌群。点「继续」查看鼓励。每 100 XP 升一级，复扫验证的每件归位家具加 5 XP。
+- **收工**　总结显示用时、估计热量和当前装扮的小人。按任务类型在小人身上标出可能参与的肌群。开启「低头回顾」后，在总结页低头可查看肌群图，抬头收起。点「继续」查看鼓励。每 100 XP 升一级，复扫验证的每件归位家具加 5 XP。
 - **衣柜和音乐**　点大厅头像进入「发型和服装」。可搭配四种发型和六套服饰，初始可用薄荷与珊瑚。手部装饰随服饰切换。万圣节和圣诞节按头显本地日期赠送专属套装，每名角色独立领取。设置可关闭大厅循环音乐。
 
 ## 能力与边界

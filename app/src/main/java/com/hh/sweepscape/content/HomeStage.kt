@@ -293,7 +293,9 @@ private fun RoomScene(s:Session) {
         head.addChild(reopen)
         val recap=panel("body",.42f,.47f,318,356)
         recap.enabled=false
-        content.addEntity(recap)
+        // Camera-relative placement avoids a 180° yaw flip when looking straight down.
+        recap.place(0f,-.29f,-1.1f,-14.8f)
+        head.addChild(recap)
         val root=Entity()
         content.addEntity(root)
         decor=Decor(root,s)
@@ -345,6 +347,7 @@ private fun RoomScene(s:Session) {
         finally { sample.pose=null; runCatching { provider.stop() } }
     }
     LaunchedEffect(camera) {
+        val review=LookDownReview()
         while(true) {
             delay(if(s.design || s.gripStage==GripStage.AIM) 32 else 80)
             camera?.let { head ->
@@ -355,12 +358,8 @@ private fun RoomScene(s:Session) {
                 panelsById["body"]?.let { body ->
                     val dir=forward-pos
                     val pitch=asin(dir.y.coerceIn(-1f,1f))
-                    val lookingDown=s.page==Page.RESULT && s.recapBody && s.dialog==null && pitch<-.48f
-                    if(body.enabled!=lookingDown) body.enabled=lookingDown
-                    if(lookingDown) {
-                        val a=atan2(dir.x,-dir.z)
-                        body.place(pos.x+.68f*sin(a),pos.y-.72f,pos.z-.68f*cos(a),-46f,-a*180f/PI.toFloat())
-                    }
+                    val show=review.sample(s.page==Page.RESULT && s.recapBody && s.dialog==null,pitch)
+                    if(body.enabled!=show) body.enabled=show
                 }
                 if(s.design) focus.sample(s,pos,forward-pos,false)
                 if(s.gripStage==GripStage.AIM) {

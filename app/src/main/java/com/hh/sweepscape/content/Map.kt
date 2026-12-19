@@ -5,6 +5,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalResources
 import com.hh.sweepscape.R
@@ -21,7 +23,8 @@ import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.*
 
-val mint=Color(0xFF69FFDA)
+private val mapSurface=Color(0xFFE3EEF2)
+private val mint=Color(0xFF007968)
 private fun DrawScope.stains(m:Mask, map:Boolean, models:Set<Int>) {
     val w=size.width/m.cols
     val h=size.height/m.rows
@@ -86,7 +89,10 @@ fun Field(s:Session,area:Area,modifier:Modifier, map:Boolean=false,hud:Boolean=f
     if(map) {
         val zone=s.room.surfaces.firstOrNull { it.area==area } ?: s.room.floor
         Box(modifier,contentAlignment=Alignment.Center) {
-            SurfaceField(s,area,Modifier.aspectRatio(zone.width/zone.depth).clipToBounds(),true,hud)
+            // Keep the frame outside the measured map and its touch coordinates.
+            Box(Modifier.card(if(hud) 12 else 22,base=mapSurface).padding(if(hud) 5.dp else 10.dp)) {
+                SurfaceField(s,area,Modifier.aspectRatio(zone.width/zone.depth).clipToBounds(),true,hud)
+            }
         }
     } else SurfaceField(s,area,modifier,false,false)
 }
@@ -168,13 +174,13 @@ private fun SurfaceField(s:Session,area:Area,modifier:Modifier,map:Boolean,hud:B
         s.revision
         val f=s.room.floor
         if(map) {
-            drawRect(Color(0xFF102938))
+            drawRect(mapSurface)
             for(i in 1..15) {
-                val c=Color(0xFF214452)
+                val c=Color(0xFFC8DBE4)
                 drawLine(c,Offset(i*size.width/16,0f),Offset(i*size.width/16,size.height))
                 drawLine(c,Offset(0f,i*size.height/16),Offset(size.width,i*size.height/16))
             }
-            if(area!=Area.FLOOR) drawRect(Color(0xFF588690),style=Stroke(3f))
+            if(area!=Area.FLOOR) drawRect(Color(0xFF277987),style=Stroke(3f))
             if(area==Area.FLOOR && f.triangles.isNotEmpty()) {
                 val path=Path()
                 f.triangles.forEachIndexed { i,v ->
@@ -182,7 +188,7 @@ private fun SurfaceField(s:Session,area:Area,modifier:Modifier,map:Boolean,hud:B
                     if(i%3==0) path.moveTo(p.x*size.width,p.z*size.height) else path.lineTo(p.x*size.width,p.z*size.height)
                     if(i%3==2) path.close()
                 }
-                drawPath(path,Color(0xFF265361))
+                drawPath(path,Color(0xFFFCFEFF))
             }
         }
         if(s.page==Page.PLAY && mask!=null) {
@@ -201,7 +207,7 @@ private fun SurfaceField(s:Session,area:Area,modifier:Modifier,map:Boolean,hud:B
                     val origin=Offset(top.x*size.width,top.z*size.height)
                     val bounds=Size(zone.width/f.width*size.width,zone.depth/f.depth*size.height)
                     drawRect(Color(0x66738CA9),origin,bounds)
-                    drawRect(Color(0xFFF9978A),origin,bounds,style=Stroke(2f))
+                    drawRect(Color(0xFFB43C4C),origin,bounds,style=Stroke(2f))
                 }
             }
             fun xy(p:Point):Offset {
@@ -209,9 +215,9 @@ private fun SurfaceField(s:Session,area:Area,modifier:Modifier,map:Boolean,hud:B
                 return Offset(uv.x*size.width,uv.z*size.height)
             }
             for((a,b) in perimeter) drawLine(accent,xy(a),xy(b),size.minDimension*.013f,StrokeCap.Round)
-            for((a,b) in walls) drawLine(Color(0xFFA5D9ED),xy(a),xy(b),size.minDimension*.011f)
+            for((a,b) in walls) drawLine(Color(0xFF436178),xy(a),xy(b),size.minDimension*.011f)
             for(t in s.room.surfaces) if(t.area==Area.DOOR || t.area==Area.WINDOW)
-                drawLine(if(t.area==Area.DOOR) mint else Color(0xFF75ADFF),xy(t.world(0f,0f)),xy(t.world(1f,0f)),size.minDimension*.023f)
+                drawLine(if(t.area==Area.DOOR) mint else Color(0xFF3975D5),xy(t.world(0f,0f)),xy(t.world(1f,0f)),size.minDimension*.023f)
             val objects=when {
                 s.design -> s.layout
                 s.page==Page.ORGANIZE -> s.arrangement.current?.items.orEmpty().map { it.surface(s.room.origin) }
@@ -222,7 +228,7 @@ private fun SurfaceField(s:Session,area:Area,modifier:Modifier,map:Boolean,hud:B
                 val w=item.width/f.width*size.width
                 val h=item.depth/f.depth*size.height
                 val o=Offset(pos.x*size.width-w/2,pos.z*size.height-h/2)
-                val c=if(s.design && index==(s.pick?.index ?: if(s.compact) s.gaze else s.selected)) mint else if(item.area==Area.CHAIR) Color(0xFFB7A2F9) else Color(0xFF7A96AE)
+                val c=if(s.design && index==(s.pick?.index ?: if(s.compact) s.gaze else s.selected)) mint else if(item.area==Area.CHAIR) Color(0xFF9F8ECD) else Color(0xFF94AABF)
                 drawRoundRect(c,o,Size(w,h),CornerRadius(5f))
                 if(item.area==Area.SOFA) for(i in 1..2)
                     drawLine(Color(0xFF294459),o+Offset(i*w/3,0f),o+Offset(i*w/3,h),2f)
@@ -235,7 +241,8 @@ private fun SurfaceField(s:Session,area:Area,modifier:Modifier,map:Boolean,hud:B
                 drawArc(mint.copy(.38f),s.heading-120f,60f,true,
                     loc-Offset(radius,radius),Size(2*radius,2*radius))
                 drawCircle(mint.copy(.18f),size.minDimension*.072f,loc)
-                drawCircle(mint,size.minDimension*.026f,loc)
+                drawCircle(Color.White,size.minDimension*.043f,loc)
+                drawCircle(mint,size.minDimension*.032f,loc)
             }
         }
         if(s.playing && mask!=null && s.mask===mask) mask.gap?.let { target->

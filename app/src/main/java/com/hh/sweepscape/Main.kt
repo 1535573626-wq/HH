@@ -29,7 +29,7 @@ fun mainApp(scope:SpatialAppScope) = with(scope) {
         defaultSize=WindowContainerSize(width=660.dp,height=132.dp)) {
         current.value?.let { PicoTheme { HeroControls(it,true) } }
     }
-    WindowContainer(id=MAP_WINDOW,form=Form.Planar,defaultSize=WindowContainerSize(width=540.dp,height=580.dp),
+    WindowContainer(id=MAP_WINDOW,form=Form.Planar,enableMaterialBackground=false,defaultSize=WindowContainerSize(width=540.dp,height=580.dp),
         placement={
             containers.firstOrNull { it.state.isFocused }?.let {
                 Placement.placement(it,Placement.Orientation.Left,24.dp)
@@ -37,7 +37,7 @@ fun mainApp(scope:SpatialAppScope) = with(scope) {
         }) {
         PicoTheme { CompanionWindow(current.value,true) }
     }
-    WindowContainer(id=LOG_WINDOW,form=Form.Planar,defaultSize=WindowContainerSize(width=610.dp,height=480.dp),
+    WindowContainer(id=LOG_WINDOW,form=Form.Planar,enableMaterialBackground=false,defaultSize=WindowContainerSize(width=610.dp,height=480.dp),
         placement={
             containers.firstOrNull { it.state.isFocused }?.let {
                 Placement.placement(it,Placement.Orientation.Right,24.dp)
