@@ -99,10 +99,20 @@ private fun Play(s:Session) {
     Box(Modifier.width(450.dp).height(8.dp).background(tile)) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(s.round.percent/100f).background(accent))
     }
-    Label("${s.mask.dirt.title}   ·   建议${s.mask.dirt.tool}    ·    ${s.round.score} 分    × ${s.round.combo}",21)
+    val area=s.mask.surface.area
+    val dirt=s.mask.dirt
+    val activeTool=s.holding || s.useTracker
+    val tool=if(activeTool) Implement.entries[s.implementIndex] else area.recommend(dirt)
+    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        Mini(dirt.previewModel,54,-10f) {}
+        Label(dirt.title,18)
+        Mini(tool.modelFile(),54,15f) {}
+        Label((if(activeTool || s.cloth) "" else "建议") + tool.modelTitle(),18,accent)
+        Label("${s.round.score} 分    × ${s.round.combo}",18,sub)
+    }
     Strip {
         s.round.masks.forEachIndexed { i,m ->
-            Chip(m.surface.area.title+if(m.left==0) " ✓" else "",i==s.active) { s.selectMask(i) }
+            Showcase(m.surface.area.name.lowercase(),m.surface.area.title+if(m.left==0) " ✓" else "",i==s.active,119,44) { s.selectMask(i) }
         }
     }
     Strip {
@@ -137,7 +147,7 @@ private fun Setup(s:Session) {
         Label("实物工具  ·  地面",24,accent,true)
         Strip {
             Implement.entries.forEach { device->
-                Showcase(device.name.lowercase(),device.title,s.implementIndex==device.ordinal,161,86) { s.chooseImplement(device) }
+                Showcase(device.modelFile(),device.title,s.implementIndex==device.ordinal,161,86) { s.chooseImplement(device) }
             }
         }
         if(s.simulatedDevice || !hasModel) Label(if(s.simulatedDevice) "模拟器无实景相机，使用手选" else "此包不含识别模型，使用手选",17,sub)
@@ -199,14 +209,12 @@ private fun Setup(s:Session) {
                 }
             }
             if(type!=null) {
-                val tool=when {
-                    current!=Area.FLOOR || type==Dirt.WATER -> "cloth"
-                    type.tool=="洗地机" -> "washer"
-                    else -> "vacuum"
-                }
-                Showcase(tool,if(tool=="cloth") "抹布" else type.tool,false,112,64) {
-                    if(current==Area.FLOOR && tool!="cloth") s.toolMenu=true
-                    else s.message="开始后，在工具栏开启贴面擦拭"
+                val tool=current.recommend(type)
+                Showcase(tool.modelFile(),tool.modelTitle(),false,112,64) {
+                    if(tool!=null) {
+                        s.chooseImplement(tool)
+                        s.toolMenu=true
+                    } else s.message=if(current==Area.FLOOR) "地面水渍可徒手练习，或手选洗地机" else "开始后，在工具栏开启贴面擦拭"
                 }
             }
         }
@@ -262,7 +270,7 @@ private fun Design(s:Session) {
         Label("看向家具，右捏提起，左捏转向，松右手放下",19,sub)
         Strip {
             Chip(s.planTitle+"  ›") { s.nextPlan() }
-            Chip("保存方案",true) { s.save() }
+            Chip("保存方案",true) { s.requestSave() }
             Chip("载入") { s.restore() }
             if(s.canSetTarget) Chip("整理目标") { s.dialog=Dialog.REPLACE_IDEAL }
             Chip("还原") { s.layout=s.baseline; s.message="已恢复初始布局" }
@@ -364,8 +372,16 @@ private fun Modal(s:Session) {
                 Label(if(s.design) "保存到${s.planTitle}？" else "放弃本次未结算进度？",28,Color.White,true)
                 Strip {
                     Chip("取消") { s.dialog=Dialog.LEAVE }
-                    if(s.design) Chip("保存并退出",true) { s.save(); s.leaveMode() }
+                    if(s.design) Chip("保存并退出",true) { s.requestSave(exit=true) }
                     Chip("放弃并退出") { s.leaveMode(true) }
+                }
+            }
+            Dialog.OVERWRITE,Dialog.OVERWRITE_AND_EXIT -> {
+                Label("替换${s.roomTitle}的${s.planTitle}？",28,Color.White,true)
+                Label("此方案已有存档。取消后可以另选空位保存。",19,sub)
+                Strip {
+                    Chip("取消",true) { s.back() }
+                    Chip("确认替换") { s.confirmOverwrite() }
                 }
             }
             Dialog.HOLIDAY -> Festival.on(s.today)?.let { event->
@@ -468,7 +484,7 @@ fun Dock(s:Session) {
                     if(!s.tracked) Chip("开启手势") { s.request=HAND }
                     if(!s.eyeAllowed) Chip("开启眼控",true) { s.request=EYE }
                     if(s.tracked && s.eyeAllowed) Chip(s.realm.title+"  ›") { s.nextTheme() }
-                    Chip("保存") { if(s.pick==null) s.save() }
+                    Chip("保存") { s.requestSave() }
                     Chip("暂停") { if(s.request.isNotEmpty()) s.back(); s.pauseMenu() }
                 }
                 else if(s.page==Page.ORGANIZE) {

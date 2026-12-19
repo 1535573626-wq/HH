@@ -3,7 +3,7 @@ package com.hh.sweepscape.content
 import android.graphics.BitmapFactory
 import android.util.Log
 import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import com.hh.sweepscape.R
 import com.pico.spatial.core.ecs.*
 import com.pico.spatial.core.ecs.resource.*
@@ -65,8 +65,8 @@ internal fun Mask.leafMesh(indices:List<Int>):MeshModel {
 
 @Composable
 internal fun LeafField(s:Session,root:Entity,m:Mask) {
-    val resources=LocalContext.current.resources
-    LaunchedEffect(root,m) {
+    val resources=LocalResources.current
+    LaunchedEffect(root,m,resources) {
         val tiles=mutableMapOf<Int,Tile>()
         var texture:TextureResource?=null
         var material:UnlitMaterial?=null

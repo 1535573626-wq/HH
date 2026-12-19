@@ -6,6 +6,27 @@ import org.junit.Test
 import kotlin.math.*
 
 class SprintTest {
+    @Test fun measuredFramesFollowRotationAndLeaveDoorsOpenAtFloorLevel() {
+        val door=Surface(Area.DOOR,.25f,1f,.83f,.92f,2f,.68f)
+        val window=door.copy(area=Area.WINDOW)
+        assertEquals(6,door.jambs().size)
+        assertEquals(8,window.jambs().size)
+        assertTrue(door.jambs().all { minOf(it.a.y,it.b.y,it.c.y)>=0f })
+        for(f in window.jambs()) {
+            assertTrue(f.weight>f.area)
+            assertFalse(window.cutsWall(f.at(.33f,.33f)))
+        }
+        assertTrue(door.copy(area=Area.TABLE).jambs().isEmpty())
+    }
+    @Test fun recommendationMatchesTheSurfaceAndSelectsTheSameToolModel() {
+        for(area in listOf(Area.TABLE,Area.WINDOW)) for(dirt in Dirt.entries) {
+            assertEquals("cloth",area.recommend(dirt).modelFile())
+        }
+        assertEquals("washer",Area.FLOOR.recommend(Dirt.MUD).modelFile())
+        assertEquals("vacuum",Area.FLOOR.recommend(Dirt.LEAVES).modelFile())
+        assertEquals("cloth",Area.FLOOR.recommend(Dirt.WATER).modelFile())
+        assertEquals("broom",Implement.BROOM.modelFile())
+    }
     @Test fun muscleRegionsFollowRecordedChores() {
         assertTrue(emptySet<Chore>().muscles().isEmpty())
         assertEquals(setOf(Muscle.ARM),setOf(Chore.TABLE).muscles())

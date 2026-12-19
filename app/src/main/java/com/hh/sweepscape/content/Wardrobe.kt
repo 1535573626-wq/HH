@@ -1,6 +1,7 @@
 package com.hh.sweepscape.content
 
 import androidx.compose.foundation.*
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 
@@ -21,7 +23,7 @@ internal fun HeroModel(face:Int,kit:Glove,d:Int,angle:Float=0f) {
     key(face,kit) {
         var ready by remember { mutableStateOf(false) }
         Box(Modifier.size(d.dp),contentAlignment=Alignment.Center) {
-            if(!ready) Avatar(face,d*2/3)
+            if(!ready) GloveFallback(kit,d/3)
             Mini(runner(face,kit),d,angle) { ready=it }
         }
     }
@@ -32,17 +34,21 @@ internal fun Showcase(name:String,title:String,on:Boolean,width:Int,size:Int,ena
                       tint:Color=accent,action:()->Unit) {
     val input=remember { MutableInteractionSource() }
     val hover by input.collectIsHoveredAsState()
+    val lift by animateDpAsState(if(hover && enabled) (-5).dp else 0.dp,label="pickup")
     val shape=RoundedCornerShape(20.dp)
     val focus=on || hover
     val edge=if(hover) Color.White else if(on) tint else Color(0xFF3E5276)
     Column(Modifier.width(width.dp).clip(shape).background(Brush.verticalGradient(listOf(
         lerp(ink,tint,if(focus) .32f else .1f),Color(0xFF101B34))))
         .border(if(focus) 2.dp else 1.dp,edge,shape)
-        .hoverable(input).spatialHoverEffect().semantics { selected=on; contentDescription=title }
+        .hoverable(input,enabled).spatialHoverEffect().semantics { selected=on; contentDescription=title }
         .clickable(enabled=enabled,interactionSource=input,indication=null,onClick=action)
         .padding(vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally) {
         key(name) {
-            Mini(name,size,if(hover) 20f else if(on) -9f else 0f) {}
+            Box(Modifier.size(size.dp),contentAlignment=Alignment.TopCenter) {
+                Mini(name,size*4/5,if(hover && enabled) 20f else if(on) -9f else 0f,
+                    Modifier.offset { IntOffset(0,lift.roundToPx()) }) {}
+            }
         }
         Label(if(on) "✓ $title" else title,16,if(!enabled) sub else if(on) tint else Color.White,focus)
     }
@@ -58,7 +64,7 @@ internal fun Wardrobe(s:Session,create:Boolean=false) {
         horizontalArrangement=Arrangement.SpaceEvenly) {
         Box(Modifier.size(302.dp).background(Brush.radialGradient(listOf(Color(suit.tint).copy(.36f),Color.Transparent))),
             contentAlignment=Alignment.Center) {
-            HeroModel(hair,suit,294,-8f)
+            HeroModel(hair,suit,244,-8f)
         }
         Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {

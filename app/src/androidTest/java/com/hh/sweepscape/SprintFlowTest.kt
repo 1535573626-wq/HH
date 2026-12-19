@@ -122,4 +122,101 @@ class SprintFlowTest {
         }
         ctx.resources.openRawResource(R.raw.daybreak).use { assertTrue(it.available()>100000) }
     }
+
+    @Test fun handPickWinsOverCameraAndUncertainFramesKeepTheChoice() {
+        s.openMode(Page.SETUP)
+        s.toolMenu=true
+        s.request=CAMERA
+        s.chooseImplement(Implement.WASHER)
+        assertTrue(s.request.isEmpty())
+        s.completeRecognition(Implement.BROOM)
+        assertEquals(Implement.WASHER.ordinal,s.implementIndex)
+        assertEquals(Implement.WASHER.widthCm,s.widthCm)
+        s.request=CAMERA
+        s.completeRecognition(null)
+        assertTrue(s.request.isEmpty())
+        assertEquals(Implement.WASHER.ordinal,s.implementIndex)
+        s.request=CAMERA
+        s.completeRecognition(Implement.BROOM)
+        assertEquals(Implement.BROOM.ordinal,s.implementIndex)
+        assertEquals(Implement.BROOM.widthCm,s.widthCm)
+    }
+
+    @Test fun pausedSaveMustNotOverwriteWithoutTheSecondConfirmation() {
+        s.openMode(Page.DESIGN)
+        s.requestSave()
+        val original=prefs.getString(s.layoutKey,null)
+        assertNotNull(original)
+        s.nudge(.25f,0f)
+        assertTrue(s.hasProgress)
+        val moved=s.layout
+        s.requestSave()
+        assertEquals(Dialog.OVERWRITE,s.dialog)
+        s.back()
+        assertNull(s.dialog)
+        s.pauseMenu()
+        s.nudge(-.25f,0f)
+        s.nextPlan()
+        s.restore()
+        assertEquals(0,s.planSlot)
+        assertEquals(moved,s.layout)
+        s.leaveMode()
+        s.requestSave(exit=true)
+        assertEquals(Dialog.OVERWRITE_AND_EXIT,s.dialog)
+        s.back()
+        assertEquals(Dialog.DISCARD,s.dialog)
+        assertEquals(original,prefs.getString(s.layoutKey,null))
+        s.requestSave(exit=true)
+        s.confirmOverwrite()
+        assertEquals(Page.LOBBY,s.page)
+        assertNotEquals(original,prefs.getString(s.layoutKey,null))
+        assertTrue(s.hero.records.isEmpty())
+    }
+
+    @Test fun demoStrokeSurvivesAllThemesAndNeverBridgesAPause() {
+        s.openMode(Page.PLAY)
+        s.sweep(Point(.15f,.51f))
+        val cleared=s.mask.cells.copyOf()
+        val score=s.round.score
+        repeat(Realm.entries.size) {
+            s.nextTheme()
+            assertTrue(s.mask.cells.contentEquals(cleared))
+            assertEquals(score,s.round.score)
+        }
+        s.pauseMenu()
+        s.resumeMode()
+        s.sweep(Point(.85f,.51f))
+        assertEquals(0.0,s.round.travelMeters,.0001)
+        s.pauseMenu()
+        s.finishCleaning()
+        s.finishCleaning()
+        assertEquals(Page.RESULT,s.page)
+        assertEquals(1,s.hero.records.size)
+        assertTrue(s.hero.activity.isEmpty())
+        assertEquals(0,s.hero.xp)
+        assertEquals(Glove.CORAL,s.hero.glove)
+        s.back()
+        assertEquals(Dialog.ENCOURAGE,s.dialog)
+        assertTrue(s.encouragement.isNotBlank())
+        s.back()
+        assertEquals(Page.LOBBY,s.page)
+    }
+
+    @Test fun knownLegacyKeysSurviveTheWardrobeUpgrade() {
+        prefs.edit().clear().putInt("heroes",1).putString("hero.0.name","旧队员")
+            .putInt("hero.0.face",2).putInt("hero.0.xp",326).putString("hero.0.glove","GOLD")
+            .putString("hero.0.records","第一次练习").putInt("hero.0.kg",71).commit()
+        val next=Session(prefs,true) { day }
+        next.login(next.heroes.single())
+        assertEquals(Glove.GOLD,next.hero.glove)
+        assertEquals(2,next.hero.face)
+        next.portrait(3)
+        next.equip(Glove.CORAL)
+        val reloaded=Session(prefs,true) { day }.heroes.single()
+        assertEquals(326,reloaded.xp)
+        assertEquals(71,reloaded.weight)
+        assertEquals(listOf("第一次练习"),reloaded.records)
+        assertEquals(Glove.CORAL,reloaded.glove)
+        assertEquals(3,reloaded.face)
+    }
 }

@@ -39,7 +39,10 @@ class RoomShell(val faces:List<Facet>) {
         }
     }
     fun ply(realm:Realm,floorY:Float,openings:List<Surface> = emptyList()):ByteBuffer {
-        val area=faces.sumOf { it.weight.toDouble() }.toFloat()
+        // Reserve denser, smaller splats for measured edges even when the scan
+        // leaves a hole. All samples share the same mobile rendering budget.
+        val samples=if(openings.isEmpty()) faces else faces+openings.flatMap { it.jambs() }
+        val area=samples.sumOf { it.weight.toDouble() }.toFloat()
         val count=(area*540).roundToInt().coerceIn(512,MAX_POINTS)
         val header=buildString {
             append("ply\nformat binary_little_endian 1.0\nelement vertex $count\n")
@@ -58,11 +61,11 @@ class RoomShell(val faces:List<Facet>) {
         val blank=ByteArray(45*4)
         // Stratify by triangle area so small scan patches do not consume the budget.
         var j=0
-        var cumulative=faces[0].weight
+        var cumulative=samples[0].weight
         repeat(count) { i->
             val sample=area*(i+.5f)/count
-            while(sample>cumulative && j<faces.lastIndex) cumulative+=faces[++j].weight
-            val face=faces[j]
+            while(sample>cumulative && j<samples.lastIndex) cumulative+=samples[++j].weight
+            val face=samples[j]
             val p=sqrt(((i+.5)*.754877666%1.0).toFloat())
             val q=((i+.5)*.569840291%1.0).toFloat()
             val point=face.at(p*(1-q),p*q)
@@ -70,7 +73,7 @@ class RoomShell(val faces:List<Facet>) {
             val wall=face.part==ShellPart.WALL
             val floor=face.part==ShellPart.FLOOR
             val tech=realm==Realm.NEON || realm==Realm.ASTRAL
-            val opening=wall && openings.any { it.cutsWall(point) }
+            val opening=(wall || face.part==ShellPart.FRAME) && openings.any { it.cutsWall(point) }
             val along=if(abs(face.normal.x)>.6f) z else x
             val rib=abs(along*1.25f-round(along*1.25f))<.026f
             val seam=wall && (abs(y-.14f)<.04f || abs(y-2.24f)<.05f || (tech && rib && y in 1.84f..2.21f))
@@ -106,6 +109,27 @@ class RoomShell(val faces:List<Facet>) {
         out.flip()
         return out
     }
+}
+
+// Narrow strips just outside the aperture. A doorway has no bottom rail.
+internal fun Surface.jambs():List<Facet> = buildList {
+    if(area!=Area.DOOR && area!=Area.WINDOW) return@buildList
+    if(width !in .1f..20f || depth !in .1f..10f || !yaw.isFinite()) return@buildList
+    val w=width*.5f
+    val h=depth*.5f
+    val band=.045f
+    val c=cos(yaw).let { if(abs(it)<1e-6f) 0f else it }
+    val s=sin(yaw)
+    fun at(u:Float,v:Float)=Vertex(x+c*u,y+v,z-s*u)
+    fun strip(l:Float,b:Float,r:Float,t:Float) {
+        val a=at(l,b); val d=at(r,t)
+        add(Facet(a,at(r,b),d,ShellPart.FRAME))
+        add(Facet(a,d,at(l,t),ShellPart.FRAME))
+    }
+    strip(-w-band,-h,-w,h)
+    strip(w,-h,w+band,h)
+    strip(-w-band,h,w+band,h+band)
+    if(area==Area.WINDOW) strip(-w-band,-h-band,w+band,-h)
 }
 
 internal fun Surface.cutsWall(p:Vertex):Boolean {

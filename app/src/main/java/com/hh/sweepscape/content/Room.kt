@@ -7,10 +7,14 @@ enum class Realm(val title: String, val texture: String) {
     ASTRAL("太空站","orbit"), NEON("霓虹工厂","industrial"),
     VILLA("海景别墅","villa"), GROVE("清新花园","grove")
 }
-enum class Dirt(val title: String, val tool: String) {
-    MUD("泥渍","洗地机"), LEAVES("落叶","吸尘器"), DUST("灰尘","吸尘器"),
-    WATER("水渍","抹布"), LAVA("岩浆","洗地机"), RIBBON("彩带","吸尘器"), FUR("猫毛","吸尘器")
+enum class Dirt(val title: String, val floorTool: Implement?) {
+    MUD("泥渍",Implement.WASHER), LEAVES("落叶",Implement.VACUUM), DUST("灰尘",Implement.VACUUM),
+    WATER("水渍",null), LAVA("岩浆",Implement.WASHER), RIBBON("彩带",Implement.VACUUM), FUR("猫毛",Implement.VACUUM)
 }
+// A cloth uses palm contact rather than the calibration flow for a shaft tool.
+internal fun Area.recommend(dirt:Dirt)=if(this==Area.FLOOR) dirt.floorTool else null
+internal fun Implement?.modelFile()=this?.name?.lowercase() ?: "cloth"
+internal fun Implement?.modelTitle()=this?.title ?: "抹布"
 enum class Area(val title: String, val upright: Boolean = false) {
     FLOOR("地面"), SOFA("沙发"), TABLE("桌面"), WINDOW("窗户玻璃",true), WALL("墙面",true),
     CHAIR("椅子"), CABINET("柜子"), BED("床"), PLANT("盆栽"), DOOR("门",true);

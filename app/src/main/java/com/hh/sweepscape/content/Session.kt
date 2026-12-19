@@ -13,7 +13,7 @@ enum class Page(val label:String) {
     STATS("个人主页"), SETTINGS("设置"), RESULT("本次成果")
 }
 
-enum class Dialog { EXIT, HOLIDAY, LEAVE, DISCARD, ENCOURAGE, REPLACE_IDEAL }
+enum class Dialog { EXIT, HOLIDAY, LEAVE, DISCARD, ENCOURAGE, REPLACE_IDEAL, OVERWRITE, OVERWRITE_AND_EXIT }
 
 class Session(
     private val prefs:SharedPreferences,
@@ -175,8 +175,19 @@ class Session(
     var usedTracker by mutableStateOf(false)
         private set
     fun chooseImplement(device:Implement) {
+        // A tap takes precedence over a pending permission or camera result.
+        if(request==CAMERA) {
+            request=""
+            message=""
+        }
         implementIndex=device.ordinal
         widthCm=device.widthCm
+    }
+    fun completeRecognition(device:Implement?) {
+        if(request!=CAMERA || page!=Page.SETUP || !toolMenu) return
+        if(device!=null) chooseImplement(device)
+        request=""
+        message=if(device==null) "未能可靠辨认，请手选工具" else "识别为${device.title}，请核对后开始"
     }
     fun startWithTool() {
         if(page!=Page.SETUP || request.isNotEmpty()) return
@@ -244,7 +255,7 @@ class Session(
         rehearsal=false
     }
     fun nextPlan() {
-        if(!design || pick!=null) return
+        if(!design || pick!=null || paused || dialog!=null) return
         planSlot=(planSlot+1)%3
         message=if(prefs.contains(layoutKey)) "$planTitle 已有存档，点载入查看" else "$planTitle 为空，可保存当前布局"
     }
@@ -549,6 +560,8 @@ class Session(
             Dialog.ENCOURAGE -> changePage(Page.LOBBY)
             Dialog.EXIT,Dialog.HOLIDAY,Dialog.REPLACE_IDEAL -> dialog=null
             Dialog.DISCARD -> dialog=Dialog.LEAVE
+            Dialog.OVERWRITE -> dialog=null
+            Dialog.OVERWRITE_AND_EXIT -> dialog=Dialog.DISCARD
             Dialog.LEAVE -> resumeMode()
             null -> when(page) {
                 Page.ROLES -> dialog=Dialog.EXIT
@@ -613,6 +626,8 @@ class Session(
         if(paused && !design && coverage>50) return
         if(holding) grip(false)
         val now=SystemClock.elapsedRealtime()
+        clothFilter.release()
+        if(page==Page.ORGANIZE) guide.sample(null,now)
         if(!paused && began!=0L) elapsed+=now-began else if(paused && began!=0L) began=now
         paused=!paused
         if(!paused && dialog==Dialog.LEAVE) dialog=null
@@ -734,6 +749,7 @@ class Session(
         changePage(Page.RESULT)
     }
     fun move(u:Float,v:Float) {
+        if(!design || paused || dialog!=null) return
         val item=layout.getOrNull(selected) ?: return
         val target=room.floor.world(u,v)
         val moved=item.copy(x=target.x,z=target.z)
@@ -748,18 +764,38 @@ class Session(
         val pt=room.floor.uv(item.x+dx,item.y,item.z+dz)
         move(pt.x,pt.z)
     }
-    fun save() {
+    private fun encodedLayout():String {
         val f=room.floor
-        val state=layout.mapIndexed { i,item ->
+        return layout.mapIndexed { i,item ->
             val original=baseline[i]
             val angle=item.yaw-original.yaw
             listOf(item.x-f.x,item.z-f.z,angle,original.area.name,original.width,original.depth).joinToString(",")
+        }.joinToString(";")
+    }
+    fun requestSave(exit:Boolean=false) {
+        if(!design || pick!=null || (if(exit) dialog!=Dialog.DISCARD else dialog!=null)) return
+        val previous=prefs.getString(layoutKey,null)
+        if(previous!=null && previous!=encodedLayout()) {
+            dialog=if(exit) Dialog.OVERWRITE_AND_EXIT else Dialog.OVERWRITE
+            return
         }
-        prefs.edit { putString(layoutKey,state.joinToString(";")) }
+        save()
+        if(exit) leaveMode()
+    }
+    fun confirmOverwrite() {
+        if(!design || (dialog!=Dialog.OVERWRITE && dialog!=Dialog.OVERWRITE_AND_EXIT)) return
+        val exit=dialog==Dialog.OVERWRITE_AND_EXIT
+        dialog=if(exit) Dialog.DISCARD else null
+        save()
+        if(exit) leaveMode()
+    }
+    fun save() {
+        prefs.edit { putString(layoutKey,encodedLayout()) }
         savedLayout=layout
         message="$roomTitle · $planTitle 已保存，清扫边界保持不变"
     }
     fun restore() {
+        if(!design || paused || dialog!=null) return
         val entries=prefs.getString(layoutKey,null)?.split(";")?.takeIf { it.size==baseline.size }
         if(entries==null) { message="当前房型还没有已存方案"; return }
         val result=baseline.mapIndexed { i,item ->

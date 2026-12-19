@@ -1,8 +1,6 @@
 package com.hh.sweepscape.content
 
 import androidx.compose.foundation.*
-import androidx.compose.ui.res.imageResource
-import com.hh.sweepscape.R
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
@@ -27,43 +25,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.core.animateFloatAsState
 import kotlin.math.*
 
-private val helmets=listOf(0xFF46D0FD,0xFFFF966A,0xFFB89AFF,0xFF87E6A6).map { Color(it) }
-
 @Composable
-fun Avatar(face:Int,diameter:Int,action:(()->Unit)?=null,selected:Boolean=false) {
-    val id=face.coerceIn(0,3)
-    val art=ImageBitmap.imageResource(R.drawable.hero_team)
-    val tint=helmets[id]
-    val source=remember { MutableInteractionSource() }
-    val hover by source.collectIsHoveredAsState()
-    val scale by animateFloatAsState(if(hover || selected) 1.09f else 1f,label="portrait")
-    val button=if(action==null) Modifier else Modifier.semantics { contentDescription="头像 ${id+1}" }
-        .hoverable(source).spatialHoverEffect().clickable(interactionSource=source,indication=null,onClick=action)
-    Canvas(Modifier.size(diameter.dp).clip(CircleShape).then(button)) {
-        val d=size.width
-        drawCircle(Brush.linearGradient(listOf(lerp(tint,Color.White,.32f),tint,lerp(tint,ink,.4f))))
-        drawCircle(Brush.radialGradient(listOf(tint.copy(.1f),ink.copy(.80f)),center=Offset(.32f*d,.28f*d),radius=.75f*d),d*.47f)
-        drawArc(Color.White.copy(.4f),207f,87f,false,Offset(.07f*d,.07f*d),Size(.86f*d,.86f*d),style=Stroke(d*.009f))
-        val w=art.width/2
-        val h=art.height/2
-        val side=(d*scale).roundToInt()
-        drawImage(art,IntOffset(id%2*w,id/2*h+5),IntSize(w,h-12),IntOffset(((d-side)/2).roundToInt(),(d-side+.025f*d).roundToInt()),
-            IntSize(side,side),filterQuality=FilterQuality.High)
-        drawCircle(if(selected) Color.White else tint.copy(.8f),d*.485f,style=Stroke(if(selected) d*.048f else d*.02f))
-    }
-}
-
-@Composable
-fun GloveBadge(glove:Glove,d:Int=44,selected:Boolean=false) {
-    var loaded by remember(glove) { mutableStateOf(false) }
-    Box(Modifier.size(d.dp)) {
-        if(!loaded) GloveFallback(glove,d)
-        Mini("glove${glove.ordinal}",d,if(selected) 22f else -13f) { loaded=it }
-    }
-}
-
-@Composable
-private fun GloveFallback(glove:Glove,d:Int) {
+internal fun GloveFallback(glove:Glove,d:Int) {
     Canvas(Modifier.size(d.dp)) {
         val u=size.width/50
         val c=Color(glove.tint)
@@ -246,7 +209,7 @@ fun Roles(s:Session) {
     Label(if(s.heroes.isEmpty()) "创建角色，开始你的第一次清洁" else "今天，谁来出发？",24,sub)
     Row(Modifier.horizontalScroll(scroll),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(20.dp)) {
         s.heroes.forEach { h ->
-            Column(Modifier.width(216.dp).clip(RoundedCornerShape(34.dp)).background(Brush.verticalGradient(listOf(helmets[h.face].copy(.30f),tile))).border(1.dp,Color.White.copy(.35f),RoundedCornerShape(34.dp)).spatialHoverEffect().clickable { s.login(h) }.padding(16.dp),
+            Column(Modifier.width(216.dp).clip(RoundedCornerShape(34.dp)).background(Brush.verticalGradient(listOf(Color(h.glove.tint).copy(.30f),tile))).border(1.dp,Color.White.copy(.35f),RoundedCornerShape(34.dp)).spatialHoverEffect().clickable { s.login(h) }.padding(16.dp),
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 HeroModel(h.face,h.glove,156)
                 Label(h.name,21,Color.White,true)

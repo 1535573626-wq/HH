@@ -260,16 +260,11 @@ fun Tracking(session: Session) {
                 withTimeoutOrNull(45000) { while(!granted()) delay(250) }
             }
             if(session.request!=permission) return@LaunchedEffect
-            if(!granted()) session.message="请在系统设置中允许访问，再重试"
+            if(!granted()) session.message=if(permission==CAMERA) "相机未授权，请手选工具" else "请在系统设置中允许访问，再重试"
             else if(permission==CAMERA) {
                 session.message="保持工具居中，正在本机识别…"
                 val device=withTimeoutOrNull(7500) { classifyImplement(activity) }
-                if(session.request!=CAMERA) return@LaunchedEffect
-                if(device==null) session.message="未能可靠辨认，请手选工具"
-                else {
-                    session.chooseImplement(device)
-                    session.message="识别为${device.title}，请核对后开始"
-                }
+                session.completeRecognition(device)
             }
             else if(permission==EYE) session.eyeAllowed=true
             else if(permission==HAND) {
@@ -378,7 +373,8 @@ fun Tracking(session: Session) {
                         SystemClock.elapsedRealtime())
                     return@collect
                 }
-                if(left==null || !left.isReady || left.pinchValue<.55f || session.design || !session.themeSwipe) {
+                if(left==null || !left.isReady || left.pinchValue<.55f || session.design ||
+                    session.paused || session.dialog!=null || !session.themeSwipe) {
                     start=null; switched=false
                 } else if(left.pinchValue>.82f && !switched) {
                     val x=left.pinchPose.position.x
