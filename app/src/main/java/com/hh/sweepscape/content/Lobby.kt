@@ -195,7 +195,7 @@ fun LobbyActions(s:Session) {
             Box(Modifier.width(130.dp),contentAlignment=Alignment.Center) { Chip("自定义清洁") { s.openMode(Page.SETUP) } }
             Row(Modifier.clip(CircleShape).spatialHoverEffect().clickable { s.changePage(Page.STATS) }.padding(6.dp),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                Avatar(s.hero.face,100)
+                HeroModel(s.hero.face,s.hero.glove,100)
                 Column {
                     Label(s.hero.name,20,Color.White,true)
                     Label("个人主页",16,sub)
@@ -248,7 +248,7 @@ fun Roles(s:Session) {
         s.heroes.forEach { h ->
             Column(Modifier.width(216.dp).clip(RoundedCornerShape(34.dp)).background(Brush.verticalGradient(listOf(helmets[h.face].copy(.30f),tile))).border(1.dp,Color.White.copy(.35f),RoundedCornerShape(34.dp)).spatialHoverEffect().clickable { s.login(h) }.padding(16.dp),
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                Avatar(h.face,156)
+                HeroModel(h.face,h.glove,156)
                 Label(h.name,21,Color.White,true)
                 Label("Lv. ${h.level}",17,accent)
             }
@@ -268,8 +268,7 @@ fun Roles(s:Session) {
 
 @Composable
 fun Create(s:Session) {
-    Label("选一个头像",26,Color.White,true)
-    Strip { helmets.indices.forEach { i->Avatar(i,162,{ s.face=i },i==s.face) } }
+    Wardrobe(s,create=true)
     Strip {
         Label("昵称",20,sub)
         BasicTextField(s.name,{ s.name=it.take(8) },Modifier.width(262.dp).clip(RoundedCornerShape(16.dp))

@@ -106,7 +106,7 @@ private fun Play(s:Session) {
         }
     }
     Strip {
-        Chip(if(s.paused) "继续" else "暂停",s.paused) { s.pause() }
+        Chip("暂停") { s.pauseMenu() }
         if(s.simulatedDevice && !s.useTracker) Chip(if(s.preview) "停止演示" else "自动演示",true) {
             s.lift()
             if(s.paused) s.pause()
@@ -137,7 +137,7 @@ private fun Setup(s:Session) {
         Label("实物工具  ·  地面",24,accent,true)
         Strip {
             Implement.entries.forEach { device->
-                Chip(device.title,s.implementIndex==device.ordinal) { s.chooseImplement(device) }
+                Showcase(device.name.lowercase(),device.title,s.implementIndex==device.ordinal,161,86) { s.chooseImplement(device) }
             }
         }
         if(s.simulatedDevice || !hasModel) Label(if(s.simulatedDevice) "模拟器无实景相机，使用手选" else "此包不含识别模型，使用手选",17,sub)
@@ -174,27 +174,53 @@ private fun Setup(s:Session) {
         Chip("记录高度并选用地面灰尘",true) { s.calibrate() }
         return
     }
-    Strip {
-        Label(if(s.tool==null) "选择要清洁的地方" else "地面灰尘",25,Color.White,true)
-        if(s.tool==null) Chip("实物工具",true) { s.toolMenu=true; s.message="" }
-        Chip(if(s.tool==null) "手柄校准" else "切回练习",s.tool!=null) {
-            if(s.tool==null) s.configuring=true else { s.tool=null; s.message="" }
-        }
-    }
-    if(s.tool!=null) Label("扫头宽 ${s.widthCm} cm   ·   前偏 ${s.offsetCm} cm",18,sub)
-    else for(a in Area.entries.filter { it.cleanable }) {
-        val type=s.choices[a]
+    if(s.tool!=null) {
         Strip {
-            if(s.room.surfaces.none { it.area==a }) Label("    ${a.title}    ·    尚未识别",19,sub)
-            else {
-                Chip(if(type==null) "＋ "+a.title else "✓ "+a.title,type!=null) {
-                    s.choices=if(type==null) s.choices+(a to Dirt.DUST) else if(s.choices.size>1) s.choices-a else s.choices
-                }
-                if(type!=null) {
-                    Chip(type.title+"  ›") { s.choices=s.choices+(a to Dirt.entries[(type.ordinal+1)%Dirt.entries.size]) }
-                    Label("建议"+type.tool,18,sub)
+            Chip("切回练习") { s.tool=null; s.message="" }
+            Label("扫头宽 ${s.widthCm} cm   ·   前偏 ${s.offsetCm} cm",18,sub)
+        }
+    } else {
+        val areas=s.room.surfaces.map { it.area }.filter { it.cleanable }.distinct()
+        var current by remember { mutableStateOf(s.choices.keys.firstOrNull() ?: Area.FLOOR) }
+        val type=s.choices[current]
+        Strip {
+            for(area in areas) {
+                val active=current==area
+                val checked=area in s.choices
+                Showcase(area.name.lowercase(),if(area==Area.WINDOW) "玻璃" else area.title,checked,112,64,
+                    tint=if(active) accent else Color(0xFFA2AFFF)) {
+                    if(active && checked && s.choices.size>1) {
+                        s.choices=s.choices-area
+                        current=s.choices.keys.first()
+                    } else {
+                        current=area
+                        if(!checked) s.choices=s.choices+(area to Dirt.DUST)
+                    }
                 }
             }
+            if(type!=null) {
+                val tool=when {
+                    current!=Area.FLOOR || type==Dirt.WATER -> "cloth"
+                    type.tool=="洗地机" -> "washer"
+                    else -> "vacuum"
+                }
+                Showcase(tool,if(tool=="cloth") "抹布" else type.tool,false,112,64) {
+                    if(current==Area.FLOOR && tool!="cloth") s.toolMenu=true
+                    else s.message="开始后，在工具栏开启贴面擦拭"
+                }
+            }
+        }
+        Label("${current.title}  ·  ${type?.title.orEmpty()}",17,accent,true)
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            Dirt.entries.forEach { dirt->
+                Showcase(dirt.previewModel,dirt.title,type==dirt,68,54) {
+                    s.choices=s.choices+(current to dirt)
+                }
+            }
+        }
+        Strip {
+            Chip("实物工具") { s.toolMenu=true; s.message="" }
+            Chip("手柄校准") { s.configuring=true }
         }
     }
     Strip {
@@ -202,7 +228,7 @@ private fun Setup(s:Session) {
         Chip("重新扫描") { s.askScan(Page.SETUP) }
         if(s.exclusions.isNotEmpty()) Chip("撤销框选") { s.exclusions=s.exclusions.dropLast(1) }
     }
-    Label("在左图拖出方框，排除未识别的家具和禁扫区。",17,sub)
+    Label("左图框选禁扫区  ·  再点当前区域可取消",16,sub)
 }
 
 @Composable
@@ -250,7 +276,7 @@ private fun Studio(s:Session) {
     Row(Modifier.fillMaxWidth().height(408.dp),horizontalArrangement=Arrangement.spacedBy(36.dp),verticalAlignment=Alignment.CenterVertically) {
         Field(s,if(s.page==Page.PLAY) s.mask.surface.area else Area.FLOOR,
             Modifier.size(364.dp,336.dp).clip(RoundedCornerShape(24.dp)),true)
-        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(if(s.page==Page.SETUP) 10.dp else 16.dp)) {
             when(s.page) {
                 Page.PLAY -> Play(s)
                 Page.DESIGN -> Design(s)
@@ -284,6 +310,7 @@ private fun Settings(s:Session) {
         Chip("重新扫描房间",true) { s.askScan() }
     }
     Strip {
+        Chip("大厅音乐",s.music) { s.toggleEffects("music") }
         Chip("光效过渡",s.themeFade) { s.toggleEffects("fade") }
         Chip("换景手势",s.themeSwipe) { s.toggleEffects("swipe") }
         Chip("低头回顾",s.recapBody) { s.toggleEffects("recapBody") }
@@ -322,25 +349,36 @@ private fun Modal(s:Session) {
                 }
             }
             Dialog.LEAVE -> {
-                Label("清洁已暂停",30,Color.White,true)
-                Label("离开会放弃这次进度，也可以现在结算。",20,sub)
+                Label("${s.page.label}  ·  已暂停",30,Color.White,true)
+                val covered=!s.design && s.coverage>50
+                if(covered) Label("向左转动旋钮，恢复透视后继续",18,accent)
                 Strip {
-                    Chip("继续清洁",true) { s.dialog=null; s.pause() }
-                    if(s.round.remaining<s.round.total) Chip("结算") { s.finishCleaning() }
-                    Chip("放弃本局") { s.changePage(Page.LOBBY) }
+                    if(!covered) Chip("继续",true) { s.resumeMode() }
+                    if(s.hasProgress && !s.design) Chip("结束并总结") {
+                        if(s.page==Page.PLAY) s.finishCleaning() else s.finishSorting()
+                    }
+                    Chip("退出模式") { s.leaveMode() }
+                }
+            }
+            Dialog.DISCARD -> {
+                Label(if(s.design) "保存到${s.planTitle}？" else "放弃本次未结算进度？",28,Color.White,true)
+                Strip {
+                    Chip("取消") { s.dialog=Dialog.LEAVE }
+                    if(s.design) Chip("保存并退出",true) { s.save(); s.leaveMode() }
+                    Chip("放弃并退出") { s.leaveMode(true) }
                 }
             }
             Dialog.HOLIDAY -> Festival.on(s.today)?.let { event->
-                GloveBadge(event.glove,98)
+                HeroModel(s.hero.face,event.glove,178)
                 Label("${event.title}快乐，${s.hero.name}！",28,Color(event.glove.tint),true)
-                Label("今日登录礼「${event.glove.title}」手套已加入你的收藏。",20)
+                Label("今日登录礼「${event.glove.title}」套装和手套已加入衣柜。",20)
                 Strip {
                     Chip("稍后再试") { s.dialog=null }
                     Chip("立即装备",true) { s.equip(event.glove); s.dialog=null }
                 }
             }
             Dialog.ENCOURAGE -> {
-                Avatar(s.hero.face,120)
+                HeroModel(s.hero.face,s.hero.glove,154)
                 Label(if(s.earned>0) "Lv. ${s.hero.level}    +${s.earned} XP" else "今天也迈出了一步",24,accent,true)
                 Text(s.encouragement,color=Color.White,fontSize=24.sp,fontWeight=FontWeight.Bold)
                 Chip("回到大厅",true) { s.back() }
@@ -431,14 +469,17 @@ fun Dock(s:Session) {
                     if(!s.eyeAllowed) Chip("开启眼控",true) { s.request=EYE }
                     if(s.tracked && s.eyeAllowed) Chip(s.realm.title+"  ›") { s.nextTheme() }
                     Chip("保存") { if(s.pick==null) s.save() }
-                    Chip("退出设计") { if(s.request.isNotEmpty()) s.back(); s.changePage(Page.LOBBY) }
+                    Chip("暂停") { if(s.request.isNotEmpty()) s.back(); s.pauseMenu() }
                 }
-                else if(s.page==Page.ORGANIZE) Chip(if(s.arrangement.example) "模拟归位复扫" else "复扫验证",true) {
+                else if(s.page==Page.ORGANIZE) {
+                    Chip("暂停") { s.pauseMenu() }
+                    Chip(if(s.arrangement.example) "模拟归位复扫" else "复扫验证",true) {
                     s.compact=false
                     s.rescanArrangement()
+                    }
                 }
                 else {
-                    Chip(if(s.paused) "继续" else "暂停") { s.pause() }
+                    Chip("暂停") { s.pauseMenu() }
                     s.revision
                     if(s.round.remaining<s.round.total) Chip("结束清洁",true) { s.finishCleaning() }
                 }
@@ -490,7 +531,8 @@ fun Deck(s:Session) {
                     Chip(if(s.request.isEmpty()) "‹  返回" else "取消") { s.back() }
                     when(s.page) {
                         Page.STATS -> OpenWindow(false)
-                        Page.DESIGN,Page.PLAY,Page.SETUP,Page.ORGANIZE -> OpenWindow(true)
+                        Page.DESIGN,Page.ORGANIZE -> Strip { Chip("暂停") { s.pauseMenu() }; OpenWindow(true) }
+                        Page.PLAY,Page.SETUP -> OpenWindow(true)
                         else -> Unit
                     }
                     Label((if(s.rehearsal) "示例地图   ·   " else "")+s.page.label,24,sub,true)

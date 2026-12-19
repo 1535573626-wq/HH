@@ -8,7 +8,7 @@ import java.time.MonthDay
 enum class Glove(val title:String, val tint:Long, val level:Int) {
     MINT("薄荷",0xFF68F7CC,1), SKY("极光",0xFF78BEFF,2),
     GOLD("日耀",0xFFFFD266,4), PUMPKIN("南瓜夜",0xFFFF8946,0),
-    SNOW("初雪",0xFFA3EDFF,0)
+    SNOW("初雪",0xFFA3EDFF,0), CORAL("珊瑚",0xFFFF6979,1)
 }
 
 enum class Festival(val date:MonthDay,val title:String,val glove:Glove) {

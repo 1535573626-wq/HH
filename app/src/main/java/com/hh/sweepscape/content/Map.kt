@@ -188,6 +188,7 @@ private fun SurfaceField(s:Session,area:Area,modifier:Modifier,map:Boolean,hud:B
         if(s.page==Page.PLAY && mask!=null) {
             val models=if(map) emptySet() else s.modeled[area].orEmpty()
             when {
+                leaves!=null && area in s.folded -> Unit
                 leaves!=null -> leaves.draw(this,models)
                 pigments!=null -> pigments.draw(this)
                 else -> stains(mask,map,models)

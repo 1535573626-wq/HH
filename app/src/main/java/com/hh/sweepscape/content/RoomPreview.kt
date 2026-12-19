@@ -18,7 +18,7 @@ fun RoomPreview(s:Session,parent:Entity) {
         var cloud:GaussianSplattingResource?=null
         var node:Entity?=null
         try {
-            val buffer=withContext(Dispatchers.Default) { shell.ply(theme,y) }
+            val buffer=withContext(Dispatchers.Default) { shell.ply(theme,y,s.room.openings) }
             val size=buffer.remaining()
             withContext(Dispatchers.IO) {
                 cloud=GaussianSplattingResource.loadFromMemory(buffer,"ply")

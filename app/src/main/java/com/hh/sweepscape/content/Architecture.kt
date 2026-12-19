@@ -11,6 +11,7 @@ import kotlin.random.Random
 // Batches of world-space triangles. No panorama, camera images or texture maps.
 // One mesh per finish rather than one entity per window, tree or plank.
 private const val PLANET=0x339EC4
+private const val SKY=0x71CBFB
 
 class Architecture {
     val parts=linkedMapOf<Int,MutableList<Vertex>>()
@@ -46,7 +47,7 @@ class Architecture {
                 j<n/3 -> .76f
                 else -> 1f
             }
-            quad(if(c==PLANET) c else c.tone(shade),point(i,j),point(i,j+1),point(i+1,j+1),point(i+1,j))
+            quad(if(c==PLANET || c==SKY) c else c.tone(shade),point(i,j),point(i,j+1),point(i+1,j+1),point(i+1,j))
         }
     }
     fun ring(c:Int,x:Float,y:Float,z:Float,r:Float,width:Float,tilt:Float=0f) {
@@ -112,12 +113,11 @@ fun architecture(theme:Realm,f:Surface):Architecture=Architecture().apply {
     val tech=neon || station
     val frame=when(theme) { Realm.ASTRAL->0x496581; Realm.NEON->0x292240; Realm.VILLA->0xBD8359; Realm.GROVE->0x986D3F }
     val light=when(theme) { Realm.ASTRAL->0x9BF9FF; Realm.NEON->0xFF287B; Realm.VILLA->0xFFF4CC; Realm.GROVE->0xFFD151 }
-    val sky=when(theme) { Realm.ASTRAL->0x050C26; Realm.NEON->0x241445; Realm.VILLA->0x87D6EF; Realm.GROVE->0xBBEBDF }
     val w=max(2.35f,f.width*.5f+.16f)
     val d=max(2.35f,f.depth*.5f+.16f)
     val r=hypot(w,d)
     // The local origin is the centre of the measured floor.
-    box(sky,0f,0f,0f,r*9,r*9,r*9)
+    globe(SKY,0f,1.5f,0f,r*4.6f,r*3f,r*4.6f,48)
     box(if(villa) 0x208EAE else if(garden) 0x63996C else 0x111634,0f,-.67f,0f,r*8,1f,r*8)
     val count=(d*6).toInt().coerceIn(12,62)
     for(i in 0 until count) {
@@ -189,7 +189,40 @@ fun architecture(theme:Realm,f:Surface):Architecture=Architecture().apply {
             box(paint,x,j*.31f,z,r*.275f,.033f,r*.255f,-a)
         }
     }
+    if(villa || garden) {
+        // Layered islands at different depths keep the horizon moving with the head.
+        for(j in 0 until 13) {
+            val a=j*.48f+.32f
+            val distance=r*(2.85f+.36f*sin(7*a))
+            val h=(.12f+.19f*cos(a*3f).pow(2))*r
+            globe(if(j%2==0) 0x599899 else 0x407785,cos(a)*distance,-.18f,sin(a)*distance,
+                r*.83f,h,r*.38f,12)
+        }
+        for(i in -1..1 step 2) {
+            for(j in 0..4) {
+                // Deep window reveals, fine brass hardware and inset ceiling fins.
+                box(frame,i*(w-.46f+j*.083f),2.972f,0f,.045f,.16f,1.98f*d)
+                box(light,i*(w-.46f+j*.083f),2.89f,0f,.018f,.008f,1.96f*d)
+            }
+        }
+    }
     if(villa) {
+        for(i in -1..1 step 2) {
+            val x=i*w*.62f
+            box(frame,x,2.65f,-d*.77f,.016f,.86f,.016f)
+            for(j in 0..3) globe(if(j%2==0) light else frame,x,2.24f+j*.036f,-d*.77f,.177f-j*.017f,.037f,.177f-j*.017f,12)
+            globe(light,x,2.188f,-d*.77f,.085f,.087f,.085f)
+        }
+        for(j in 0 until 20) {
+            val a=j/19f
+            val c=if(j<8) 0x369DA9 else 0x2C859E
+            box(c,0f,-.192f,-d-r*a*3f,r*6,.092f,r*.165f)
+        }
+        for(j in 0..62) {
+            val dist=d+j*.14f
+            val x=dist/3+random.nextFloat()*.5f-.25f
+            box(if(j%3==0) 0xFFD681 else light,x,-.131f,-dist,.06f+random.nextFloat()*.56f,.015f,.036f)
+        }
         globe(0xFFEBB2,r,2.87f,-r*3,.86f,.86f,.86f,24)
         for(i in 1..38) box(0x77E3EA,random.nextFloat()*r*3-r,-.15f,-d-i*.24f,
             .45f+random.nextFloat()*1.3f,.035f,.034f)
@@ -205,6 +238,25 @@ fun architecture(theme:Realm,f:Surface):Architecture=Architecture().apply {
                 x+sin(2f*j)*.47f,h+j*.24f,z+cos(2f*j)*.41f,.78f,.86f,.72f,10)
         }
     }
+}
+
+// Per-vertex gradients on a surrounding dome, with a local highlight toward the sun.
+private fun skyLight(p:Vertex,r:Float,theme:Realm):Color4 {
+    val h=((p.y-1.5f)/(3*r)).coerceIn(0f,1f)
+    val t=sqrt(h)
+    val (horizon,zenith)=when(theme) {
+        Realm.VILLA -> 0xFFCE94 to 0x1664BC
+        Realm.GROVE -> 0xFFF8C4 to 0x43B6DD
+        Realm.ASTRAL -> 0x18285D to 0x030419
+        Realm.NEON -> 0xD42087 to 0x110536
+    }
+    val glare=if(theme==Realm.VILLA) (.32f*p.x-.948f*p.z).div(4.6f*r).coerceIn(0f,1f).pow(28)*.42f else 0f
+    fun channel(shift:Int):Float {
+        val a=(horizon shr shift) and 255
+        val b=(zenith shr shift) and 255
+        return ((a+(b-a)*t)/255f+glare).coerceAtMost(1f)
+    }
+    return Color4(channel(16),channel(8),channel(0),1f)
 }
 
 // Banded atmosphere with a sunward highlight. All colours are computed
@@ -248,24 +300,33 @@ fun EnvironmentModel(s:Session,parent:Entity) {
     val f=s.room.floor
     if(s.coverage==0 || s.scanning || (s.mixed && s.page in listOf(Page.STATS,Page.RESULT))) return
     val working=s.coverage<=50 && s.page in listOf(Page.PLAY,Page.ORGANIZE)
-    LaunchedEffect(parent,theme,working,s.lighting,s.themeFade) {
+    val frameOpenings=s.shellVisible && s.canPreview && s.room.shell!=null
+    LaunchedEffect(parent,theme,working,s.lighting,s.themeFade,frameOpenings) {
         val shapes=mutableListOf<MeshResource>()
         val paints=mutableListOf<UnlitMaterial>()
         val root=Entity()
         parent.addChild(root)
         try {
             root.components[TransformComponent::class.java]!!.setPosition(Vector3(f.x,f.y,f.z))
-            val scene=withContext(Dispatchers.Default) { if(working) overhead(theme,f) else architecture(theme,f) }
+            val scene=withContext(Dispatchers.Default) {
+                if(working) overhead(theme,f) else architecture(theme,f).apply {
+                    if(frameOpenings) reveals(theme,f,s.room.openings)
+                }
+            }
             val colors=mutableListOf<Int>()
             root.enabled=false
             for((color,points) in scene.parts) {
                 val material=UnlitMaterial.create()
                 paints+=material
                 material.setCullingMode(MaterialCullingMode.NONE)
-                colors+=if(color==PLANET) 0xffffff else color
+                colors+=if(color==PLANET || color==SKY) 0xffffff else color
                 for(chunk in points.chunked(60000)) {
                     val r=hypot(max(2.35f,f.width*.5f+.16f),max(2.35f,f.depth*.5f+.16f))
-                    val tint=if(color==PLANET) chunk.map { atmosphere(it,r) } else null
+                    val tint=when(color) {
+                        PLANET -> chunk.map { atmosphere(it,r) }
+                        SKY -> chunk.map { skyLight(it,r,theme) }
+                        else -> null
+                    }
                     val mesh=triangleMesh(chunk,"hero_${theme.name}_${shapes.size}",tint)
                     shapes+=mesh
                     root.addChild(ModelEntity(mesh,material))
@@ -292,5 +353,32 @@ fun EnvironmentModel(s:Session,parent:Entity) {
             paints.forEach { it.close() }
             shapes.forEach { it.close() }
         }
+    }
+}
+
+// Model jambs and illuminated reveals in measured plane coordinates.
+internal fun Architecture.reveals(theme:Realm,f:Surface,openings:List<Surface>) {
+    val trim=when(theme) {
+        Realm.ASTRAL -> 0x82F7FF
+        Realm.NEON -> 0xFF3288
+        Realm.VILLA -> 0xFFE5AF
+        Realm.GROVE -> 0xC3ED88
+    }
+    val base=if(theme==Realm.VILLA || theme==Realm.GROVE) 0x915640 else 0x263758
+    for(o in openings) {
+        fun rail(c:Int,u:Float,v:Float,w:Float,h:Float,d:Float,offset:Float) {
+            val p=o.world(u,.5f)
+            box(c,p.x-f.x+offset*sin(o.yaw),o.y-f.y+v,p.z-f.z+offset*cos(o.yaw),w,h,d,o.yaw)
+        }
+        for(i in 0..1) {
+            rail(base,i.toFloat(),0f,.078f,o.depth,.151f,0f)
+            rail(trim,i.toFloat(),0f,.014f,o.depth,.016f,.079f)
+            if(i==1 || o.area==Area.WINDOW) {
+                val y=(i-.5f)*o.depth
+                rail(base,.5f,y,o.width+.10f,.078f,.218f,0f)
+                rail(trim,.5f,y,o.width,.018f,.01f,.113f)
+            }
+        }
+        if(o.area==Area.WINDOW && o.width>1.35f) rail(base,.5f,0f,.026f,o.depth,.054f,0f)
     }
 }

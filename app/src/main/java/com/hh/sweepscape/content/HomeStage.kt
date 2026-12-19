@@ -165,7 +165,20 @@ private class Decor(val parent:Entity,val s:Session) {
                     root.block(i*w*.29f,h+.16f,-d*.34f+.08f,.025f,.025f,.01f,trim)
                     root.block(i*w*.29f,h-.046f,.02f,w*.28f,.09f,d*.75f,cloth)
                 }
-                for(i in listOf(-1,1)) root.block(i*w*.46f,h+.02f,0f,w*.08f,.28f,d,wood)
+                for(i in listOf(-1,1)) {
+                    root.block(i*w*.46f,h+.02f,0f,w*.08f,.28f,d,wood)
+                    // Embroidered cushions stay with the sofa when lifted or rotated.
+                    val pillow=Entity()
+                    root.addChild(pillow)
+                    pillow.place(i*w*.31f,h+.14f,-d*.09f,-13f,i*-15f)
+                    val width=min(w*.208f,.38f)
+                    pillow.addChild(ModelEntity(sphere,trim).apply {
+                        pose.setScaleVector(Vector3(width,.315f,.184f))
+                    })
+                    pillow.block(0f,0f,.092f,width*.36f,.015f,.01f,shine)
+                    pillow.block(0f,0f,.092f,.015f,.124f,.01f,shine)
+                    root.block(i*w*.46f,h+.153f,0f,w*.081f,.055f,d*.97f,edge)
+                }
             }
         }
     }
@@ -225,6 +238,7 @@ fun HomeStage(s:Session,full:Boolean=false,mixed:Boolean=false) {
             delay(10000)
         }
     }
+    LobbyMusic(s)
     Tracking(s)
     Demo(s)
     key(s.room) { RoomScene(s) }

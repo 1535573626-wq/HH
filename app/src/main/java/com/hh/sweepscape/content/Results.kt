@@ -120,89 +120,48 @@ fun Results(s:Session) {
             delay(350)
         } finally { tone?.release() }
     }
-    val h=s.hero
-    val tidy=s.sortingResult
-    val practice=s.isPreview
-    val pct=if(tidy) 100 else s.round.percent
-    var reveal by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) { repeat(28) { delay(22); reveal=1f-((27-it)/28f).pow(3) } }
-    val goal=(h.xp%100)/100f
     Dashboard {
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
-            Strip {
-                Avatar(h.face,68)
-                Column {
-                    Label(if(tidy) "整理运动报告" else "清洁运动报告",32,Color.White,true)
-                    Label("${h.name}   /   ${s.today}   /   ${s.energySource}",17,sub)
-                }
-            }
-            Strip {
-                Label("Lv. ${h.level}",22,ice,true)
-                Meter(goal*reveal,ice,Modifier.width(125.dp))
-                Label(if(s.earned>0) "+ ${s.earned} XP" else "${h.xp%100} / 100 XP",17,sub)
-            }
-        }
-        Row(Modifier.fillMaxWidth().height(356.dp),horizontalArrangement=Arrangement.SpaceBetween,
+        Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.SpaceEvenly,
             verticalAlignment=Alignment.CenterVertically) {
-            Column(Modifier.width(602.dp).fillMaxHeight().clip(RoundedCornerShape(32.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF183B55),Color(0xFF10223F),Color(0xFF181C3E))))
-                .border(1.dp,Color.White.copy(.13f),RoundedCornerShape(32.dp)).padding(24.dp),
-                verticalArrangement=Arrangement.SpaceBetween) {
-                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(22.dp)) {
-                    Box(Modifier.size(170.dp),contentAlignment=Alignment.Center) {
-                        Canvas(Modifier.fillMaxSize()) {
-                            val d=size.width
-                            for(i in 0..47) {
-                                val a=(2*PI*i/48).toFloat()
-                                val r=Offset(cos(a),sin(a))
-                                drawLine(ice.copy(.44f),center+r*(d*.47f),center+r*(d*.49f),d*.007f)
-                            }
-                            val pos=Offset(d*.082f,d*.082f)
-                            val dim=Size(d*.836f,d*.836f)
-                            val stroke=Stroke(d*.065f,cap=StrokeCap.Round)
-                            drawArc(ink.copy(.6f),-90f,360f,false,pos,dim,style=stroke)
-                            drawArc(Brush.sweepGradient(listOf(ice,accent,lilac,ice)),-90f,pct*3.6f*reveal,false,pos,dim,style=stroke)
-                        }
-                        Column(horizontalAlignment=Alignment.CenterHorizontally) {
-                            Label(if(tidy) "${s.sorted} 件" else "$pct%",36,Color.White,true)
-                            Label(if(tidy) "已归位" else "污渍清除",16,sub)
-                        }
-                    }
-                    Column(verticalArrangement=Arrangement.spacedBy(11.dp)) {
-                        Label(if(practice) "同等家务热量参考" else "估计消耗",20,orange,true)
-                        Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(9.dp)) {
-                            Label(energyText(s.energy*reveal),56,Color.White,true)
-                            Box(Modifier.padding(bottom=8.dp)) { Label("kcal",25,orange,true) }
-                        }
-                        val kind=s.activityType
-                        Label(if(!tidy && (if(practice) s.round.reference else s.round.work).size>1)
-                            "多区域分段估算  ·  ${h.weight} kg" else "${kind.title}  ·  ${h.weight} kg  ·  ${kind.met} MET",18,sub)
+            Column(Modifier.width(374.dp).height(488.dp),verticalArrangement=Arrangement.SpaceBetween) {
+                Label("总结",43,Color.White,true)
+                Column {
+                    Label("用时",20,ice,true)
+                    Label(clockText(s.elapsedSeconds()),64,Color.White,true)
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(.13f)))
+                Column {
+                    Label(if(s.isPreview) "热量参考  ·  练习" else "估计消耗",20,orange,true)
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
+                        Label(s.calorie,59,orange,true)
+                        Label("kcal",26,orange,true)
                     }
                 }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(.15f)))
-                Row(Modifier.fillMaxWidth()) {
-                    Value("任务用时",clockText(s.elapsedSeconds()),"",Color.White,Modifier.weight(1f))
-                    Value(if(practice) "模拟运动" else "活动时间",clockText(s.motionTime/1000),"",ice,Modifier.weight(1f))
-                    if(tidy) Value("本次经验","+ ${s.earned}","XP",lilac,Modifier.weight(1f))
-                    else Value("轨迹覆盖",decimal(s.clearedArea),"m²",lilac,Modifier.weight(1f))
+                Strip {
+                    if(s.canConfirmChore) Chip("我已实际打扫") { s.confirmChore() }
+                    Chip("继续   ›",true) { s.dialog=Dialog.ENCOURAGE }
                 }
             }
-            BodyMap(s)
-        }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-            Label(if(tidy) "归位复扫   /   ${s.sorted} 件" else "最高连击   × ${s.round.peak}      ·      ${s.round.score} 分      ·      轨迹 ${decimal(s.round.travelMeters)} m",20,ice,true)
-            Label(when {
-                practice -> "练习仅作预览，未计入运动周报"
-                s.canConfirmChore -> "确认实际打扫后计入周报"
-                s.usedGrip && !s.confirmedChore -> "估算练习，未计入运动周报"
-                else -> "近七天完成 ${h.activityWeek(s.today).sumOf { it.sessions }} 次家务"
-            },17,sub)
-        }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-            Label(if(s.motionTime==0L) "未检测到连续运动，热量记为 0" else if(s.recapBody) "按活动时间估算  ·  低头看肌群示意" else "按活动时间估算，未测量心率或肌电",17,sub)
-            Strip {
-                if(s.canConfirmChore) Chip("我已实际打扫") { s.confirmChore() }
-                Chip("继续",true) { s.dialog=Dialog.ENCOURAGE }
+            Box(Modifier.size(472.dp),contentAlignment=Alignment.Center) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val u=size.width/472f
+                    val color=Color(s.hero.glove.tint)
+                    drawCircle(Brush.radialGradient(listOf(color.copy(.34f),Color.Transparent)))
+                    for(i in 0..1) {
+                        val radius=(167+i*18)*u
+                        drawArc(color.copy(.33f-.14f*i),189f+i*28f,224f,false,
+                            center-Offset(radius,radius),Size(radius*2,radius*2),style=Stroke(1.8f*u))
+                        drawOval(ice.copy(.72f-.39f*i),Offset((122-i*32)*u,(437-i*5)*u),
+                            Size((228+i*64)*u,(28+i*10)*u),style=Stroke(1.9f*u))
+                    }
+                    for(i in 0..43) {
+                        val a=(i*PI/22).toFloat()
+                        val v=Offset(cos(a),sin(a))
+                        if(abs(v.x)>.66f) drawLine(color.copy(.52f),center+v*(181*u),
+                            center+v*((if(i%4==0) 198f else 187f)*u),2*u)
+                    }
+                }
+                RecapFigure(s)
             }
         }
     }
@@ -253,7 +212,7 @@ fun History(s:Session) {
     val h=s.hero
     Dashboard {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-            Strip { Chip("‹  返回") { s.back() }; Avatar(h.face,80)
+            Strip { Chip("‹  返回") { s.back() }; HeroModel(h.face,h.glove,80)
                 Column {
                     Label("${h.name}   Lv. ${h.level}",25,Color.White,true)
                     Label("实景清洁 ${h.cleaned} 次   ·   整理 ${h.sorted} 件   ·   ${h.xp} XP",17,sub)
@@ -262,7 +221,7 @@ fun History(s:Session) {
             OpenWindow(false)
         }
         Strip {
-            listOf("运动周报","历史记录","角色与手套").forEachIndexed { i,title->Chip(title,s.statTab==i) { s.statTab=i } }
+            listOf("运动周报","历史记录","发型和服装").forEachIndexed { i,title->Chip(title,s.statTab==i) { s.statTab=i } }
         }
         when(s.statTab) {
             0 -> Week(s)
@@ -275,25 +234,7 @@ fun History(s:Session) {
                     }
                 }
             }
-            else -> Column(Modifier.fillMaxWidth().height(336.dp),verticalArrangement=Arrangement.SpaceEvenly,horizontalAlignment=Alignment.CenterHorizontally) {
-                Strip { repeat(4) { i->Avatar(i,132,{ s.portrait(i) },h.face==i) } }
-                Strip {
-                    Glove.entries.forEach { g->
-                        val lock=when {
-                            h.owns(g) -> g.title
-                            g.level>0 -> "Lv. ${g.level}"
-                            else -> Festival.entries.first { it.glove==g }.title
-                        }
-                        Column(Modifier.width(151.dp).clip(capsule).background(if(g==h.glove) Color(0xFF19534E) else tile)
-                            .spatialHoverEffect().clickable(enabled=h.owns(g)) { s.equip(g) }.padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                            GloveBadge(g,65,g==h.glove)
-                            Spacer(Modifier.height(6.dp))
-                            Label(if(g==h.glove) "✓ $lock" else lock,17,if(h.owns(g)) Color.White else sub)
-                        }
-                    }
-                }
-                Label("更换头像保留进度，节日手套在当天登录时领取。",17,sub)
-            }
+            else -> Wardrobe(s)
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
             val streak=if(h.lastDay>=s.today.toEpochDay()-1) h.streak else 0

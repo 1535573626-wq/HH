@@ -13,7 +13,7 @@ enum class Page(val label:String) {
     STATS("个人主页"), SETTINGS("设置"), RESULT("本次成果")
 }
 
-enum class Dialog { EXIT, HOLIDAY, LEAVE, ENCOURAGE, REPLACE_IDEAL }
+enum class Dialog { EXIT, HOLIDAY, LEAVE, DISCARD, ENCOURAGE, REPLACE_IDEAL }
 
 class Session(
     private val prefs:SharedPreferences,
@@ -29,6 +29,7 @@ class Session(
     var today by mutableStateOf(date())
     var name by mutableStateOf("")
     var face by mutableIntStateOf(0)
+    var starter by mutableStateOf(Glove.MINT)
     var dialog by mutableStateOf<Dialog?>(null)
     var page by mutableStateOf(Page.ROLES)
         private set
@@ -61,6 +62,7 @@ class Session(
     }
     var active by mutableIntStateOf(0)
     val mask get() = round.masks[active]
+    val folded=mutableStateListOf<Area>()
     val modeled=mutableStateMapOf<Area,Set<Int>>()
     var revision by mutableIntStateOf(0)
     var cursor by mutableStateOf<Point?>(null)
@@ -208,6 +210,7 @@ class Session(
     }
     var baseline by mutableStateOf(room.withProxies())
     var layout by mutableStateOf(baseline)
+    private var savedLayout by mutableStateOf(baseline)
     var pick by mutableStateOf<HeldPiece?>(null)
     var selected by mutableIntStateOf(0)
     var assisted by mutableStateOf(false)
@@ -245,6 +248,8 @@ class Session(
         planSlot=(planSlot+1)%3
         message=if(prefs.contains(layoutKey)) "$planTitle 已有存档，点载入查看" else "$planTitle 为空，可保存当前布局"
     }
+    var music by mutableStateOf(prefs.getBoolean("music",true))
+        private set
     var recapSound by mutableStateOf(prefs.getBoolean("recapSound",true))
         private set
     var recapBody by mutableStateOf(prefs.getBoolean("recapBody",true))
@@ -261,6 +266,7 @@ class Session(
         private set
     fun toggleEffects(key:String) {
         val next=when(key) {
+            "music"->!music
             "recapSound"->!recapSound
             "recapBody"->!recapBody
             "fade"->!themeFade
@@ -269,6 +275,7 @@ class Session(
         }
         prefs.edit { putBoolean(key,next) }
         when(key) {
+            "music"->music=next
             "recapSound"->recapSound=next
             "recapBody"->recapBody=next
             "fade"->themeFade=next
@@ -291,7 +298,7 @@ class Session(
         crownLevel=value.coerceIn(0,100)
         if(!design) coverage=if(mixed) 20 else crownLevel
         if(mixed) return
-        if(crownLevel>50 && playing) pause()
+        if(crownLevel>50 && playing) pauseMenu()
         if(crownLevel==0 && page==Page.PLAY) lift()
     }
     private var quick=false
@@ -337,6 +344,7 @@ class Session(
         if(canSetTarget) {
             val objects=room.furniture.map { item->layout.getOrNull(baseline.indexOf(item)) ?: item }
             ideals.save(hero.id,Blueprint.capture(room.copy(detected=objects)))
+            savedLayout=layout
             message="试摆方案已设为整理目标，回大厅选择整理即可对比"
             dialog=null
             return
@@ -411,6 +419,7 @@ class Session(
     }
     fun create() {
         face=heroes.size%4
+        starter=Glove.MINT
         name="英雄 ${heroes.size+1}"
         changePage(Page.CREATE)
     }
@@ -434,6 +443,7 @@ class Session(
         exclusions=emptyList()
         rehearsal=false
         room=result
+        shellVisible=result.shell!=null
         baseline=room.withProxies()
         layout=baseline
         selected=0
@@ -454,7 +464,7 @@ class Session(
     fun reuseRoom() { if(page==Page.SCAN && reuse) finishScan() }
     private fun finishScan() {
         if(scanFrom==Page.CREATE) {
-            val h=Hero(heroes.size,name,face)
+            val h=Hero(heroes.size,name,face,glove=starter.takeIf { it.level==1 } ?: Glove.MINT)
             saveHero(h)
             login(h)
         } else enterScannedMode()
@@ -474,7 +484,7 @@ class Session(
         roomSlot=prefs.getInt("hero.${h.id}.room",0).coerceIn(0,2)
         ideals.slot=roomSlot
         planSlot=0
-        showGlove=prefs.getBoolean("hero.${h.id}.gauntlet",false)
+        showGlove=prefs.getBoolean("hero.${h.id}.gauntlet",true)
         layout=baseline
         selected=0
         choices=previousChoices()
@@ -503,11 +513,9 @@ class Session(
         gaze=-1
         if(target==Page.DESIGN) {
             coverage=100
-            shellVisible=false
-        } else if(design || (shellVisible && target!=Page.LOBBY)) {
-            shellVisible=false
-            coverage=0
+            savedLayout=layout
         }
+        if(target!=Page.RESULT) paused=false
         if(target==Page.STATS) statTab=0
         page=target
         if(target!=Page.DESIGN) coverage=if(mixed) 20 else crownLevel
@@ -539,7 +547,9 @@ class Session(
         }
         when(dialog) {
             Dialog.ENCOURAGE -> changePage(Page.LOBBY)
-            Dialog.EXIT,Dialog.HOLIDAY,Dialog.LEAVE,Dialog.REPLACE_IDEAL -> dialog=null
+            Dialog.EXIT,Dialog.HOLIDAY,Dialog.REPLACE_IDEAL -> dialog=null
+            Dialog.DISCARD -> dialog=Dialog.LEAVE
+            Dialog.LEAVE -> resumeMode()
             null -> when(page) {
                 Page.ROLES -> dialog=Dialog.EXIT
                 Page.LOBBY -> when {
@@ -550,9 +560,9 @@ class Session(
                 Page.CREATE -> changePage(Page.ROLES)
                 Page.SCAN -> { quick=false; changePage(scanFrom) }
                 Page.SETUP -> if(toolMenu) { toolMenu=false; message="" } else if(configuring) { configuring=false; message="" } else changePage(Page.LOBBY)
-                Page.DESIGN -> if(!compact) compact=true else changePage(Page.LOBBY)
+                Page.DESIGN -> if(!compact) compact=true else if(layout!=savedLayout || pick!=null) pauseMenu() else changePage(Page.LOBBY)
                 Page.RESULT -> dialog=Dialog.ENCOURAGE
-                Page.PLAY -> { if(!paused) pause(); dialog=Dialog.LEAVE }
+                Page.PLAY -> pauseMenu()
                 Page.ORGANIZE -> when {
                     compact -> compact=false
                     arrangement.annotation!=null -> { arrangement.annotation=null; selection=null }
@@ -574,12 +584,38 @@ class Session(
     }
     private fun startClock() { began=SystemClock.elapsedRealtime(); elapsed=0; paused=false }
     fun elapsedSeconds()=(elapsed + if(paused || began==0L) 0L else SystemClock.elapsedRealtime()-began)/1000
+    val hasProgress get()=when(page) {
+        Page.PLAY -> round.remaining<round.total
+        Page.ORGANIZE -> arrangement.restored>0
+        Page.DESIGN -> layout!=savedLayout
+        else -> false
+    }
+    fun pauseMenu() {
+        if(page!=Page.PLAY && page!=Page.ORGANIZE && !design) return
+        if(request.isNotEmpty() || scanning) return
+        if(!paused) pause()
+        pick=null
+        gaze=-1
+        dialog=Dialog.LEAVE
+    }
+    fun resumeMode() {
+        if(dialog!=Dialog.LEAVE) return
+        if(paused) pause()
+        if(!paused) dialog=null
+    }
+    fun leaveMode(discard:Boolean=false) {
+        if(dialog!=Dialog.LEAVE && dialog!=Dialog.DISCARD) return
+        if(hasProgress && !discard) { dialog=Dialog.DISCARD; return }
+        if(design && discard) layout=savedLayout
+        changePage(Page.LOBBY)
+    }
     fun pause() {
-        if(paused && coverage>50) return
+        if(paused && !design && coverage>50) return
         if(holding) grip(false)
         val now=SystemClock.elapsedRealtime()
         if(!paused && began!=0L) elapsed+=now-began else if(paused && began!=0L) began=now
         paused=!paused
+        if(!paused && dialog==Dialog.LEAVE) dialog=null
         lift()
         preview=false
     }
@@ -720,6 +756,7 @@ class Session(
             listOf(item.x-f.x,item.z-f.z,angle,original.area.name,original.width,original.depth).joinToString(",")
         }
         prefs.edit { putString(layoutKey,state.joinToString(";")) }
+        savedLayout=layout
         message="$roomTitle · $planTitle 已保存，清扫边界保持不变"
     }
     fun restore() {
@@ -741,7 +778,7 @@ class Session(
             else HeldPiece(i,x,z,turns).landing(item)
         }
         val obstacles=result+room.furniture.filterNot { it in baseline }
-        if(result.indices.all { i->result[i]==baseline[i] || result[i].fitsInside(room.floor,obstacles) }) { layout=result; message="已载入布局 · $planTitle" }
+        if(result.indices.all { i->result[i]==baseline[i] || result[i].fitsInside(room.floor,obstacles) }) { layout=result; savedLayout=result; message="已载入布局 · $planTitle" }
         else message="与本次扫描范围不符，无法载入"
     }
 }

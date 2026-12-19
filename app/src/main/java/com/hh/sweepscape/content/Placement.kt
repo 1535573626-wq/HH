@@ -16,7 +16,7 @@ fun Session.canPlace(index:Int,item:Surface,others:List<Surface> = layout):Boole
     item.fitsInside(room.floor,others.filterIndexed { i,_->i!=index }+room.furniture.filterNot { it in baseline })
 
 fun Session.preview(index:Int,p:Point,turn:Boolean=false) {
-    if(!design || index !in layout.indices) return
+    if(!design || paused || index !in layout.indices) return
     selected=index
     val old=pick?.takeIf { it.index==index }?.turns ?: 0
     pick=HeldPiece(index,p.x,p.z,(old+if(turn) 1 else 0)%4)

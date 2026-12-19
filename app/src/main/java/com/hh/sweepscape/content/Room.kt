@@ -61,6 +61,7 @@ data class Room(
     val reference:Surface?=null,
     val details:Map<Surface,List<Vertex>> = emptyMap()
 ) {
+    val openings=surfaces.filter { it.area==Area.DOOR || it.area==Area.WINDOW }
     val floor = surfaces.first { it.area == Area.FLOOR }
     val origin get()=reference ?: floor
     val furniture = detected.ifEmpty { surfaces.filter { it.area.movable } }
@@ -103,19 +104,17 @@ class Mask(val surface: Surface, val dirt: Dirt, obstacles: List<Surface>, seed:
             val p = surface.world(u,v)
             if (surface.area == Area.FLOOR && (obstacles.any { it.contains(p,.06f) } || !surface.inside(p))) continue
             unswept[i]=true
-            if(dirt==Dirt.LEAVES) {
+            if(dirt==Dirt.LEAVES || dirt==Dirt.RIBBON || dirt==Dirt.FUR) {
                 // Cover the accessible floor with a jittered layer, even in large spaces.
-                val density=(surface.width*surface.depth*100f/cells.size).coerceIn(.10f,.92f)
+                val count=if(dirt==Dirt.LEAVES) 100f else if(dirt==Dirt.RIBBON) 30f else 18f
+                val density=(surface.width*surface.depth*count/cells.size).coerceIn(.015f,.92f)
                 if(rng.nextFloat()<density) cells[i]=3
                 continue
             }
             if (dirt == Dirt.DUST) { cells[i]=4; continue }
             val dist = clusters.minOf { hypot((it.x-u)*surface.width,(it.z-v)*surface.depth) }
             val amount = .34f + .09f*sin(u*49)*cos(v*61) + .07f*rng.nextFloat()-dist
-            if (scatter) {
-                val density = if (amount > 0f) .014f else .003f
-                if (rng.nextFloat() < density) cells[i]=3
-            } else if (amount>0f) cells[i]=(amount*11+1).toInt().coerceAtMost(4).toByte()
+            if(amount>0f) cells[i]=(amount*11+1).toInt().coerceAtMost(4).toByte()
         }
         if(scatter && cells.none { it>0 }) {
             val i=cells.indices.firstOrNull { index ->
@@ -125,7 +124,7 @@ class Mask(val surface: Surface, val dirt: Dirt, obstacles: List<Surface>, seed:
             if(i!=null) cells[i]=3
         }
         if (scatter && dirt!=Dirt.LEAVES && !surface.area.upright) {
-            val limit = if (surface.area==Area.FLOOR) 72 else 14
+            val limit = if (surface.area==Area.FLOOR) 152 else 34
             val kept = mutableListOf<Int>()
             for(i in cells.indices.filter { cells[it]>0 }.shuffled(rng)) {
                 if (kept.size>=limit || kept.any { j ->

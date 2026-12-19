@@ -21,46 +21,50 @@ class HandFrames {
 
 @Composable
 fun Gauntlets(s:Session,root:Entity) {
-    val recap=s.page==Page.RESULT && !s.sortingResult && (!s.practice || s.usedGrip) && s.round.activeMs>0
-    if(!s.tracked || (!s.showGlove && !recap) || s.scanning || s.holding || s.page==Page.ROLES) return
-    val tint=if(recap) Color(0xFFFFBB54) else Color(s.hero.glove.tint)
-    LaunchedEffect(root,tint,recap) {
+    if(!s.tracked || !s.showGlove || s.scanning || s.page !in setOf(Page.PLAY,Page.ORGANIZE,Page.DESIGN)) return
+    val kit=s.hero.glove
+    LaunchedEffect(root,kit) {
         val group=Entity()
         root.addChild(group)
-        val facet=MeshResource.createBox(Vector3(.019f,.018f,.022f),.005f)
-        val band=MeshResource.createBox(Vector3(.075f,.052f,.018f),.008f)
-        val material=UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
-            setBaseColor(Color4(tint.red,tint.green,tint.blue,1f))
-            setOpacity(.8f)
+        val pad=MeshResource.createBox(Vector3(.019f,.018f,.023f),.006f)
+        val cuff=MeshResource.createBox(Vector3(.074f,.045f,.024f),.01f)
+        val back=MeshResource.createBox(Vector3(.069f,.032f,.069f),.012f)
+        fun material(color:Color,alpha:Float)=UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+            setBaseColor(Color4(color.red,color.green,color.blue,1f))
+            setOpacity(alpha)
         }
-        // In the recap, extend a short, symbolic band along the wrist
-        // direction. No elbow or shoulder joint is inferred from the hand.
-        val keys=if(recap) List(4) { Index.WRIST } else listOf(Index.WRIST,Index.INDEX_PROXIMAL,Index.MIDDLE_PROXIMAL,
-            Index.RING_PROXIMAL,Index.LITTLE_PROXIMAL,Index.THUMB_PROXIMAL)
-        val hands=List(2) { keys.map { key->
-            ModelEntity(if(key==Index.WRIST) band else facet,material).also {
-                it.enabled=false
-                group.addChild(it)
+        val trim=material(Color(kit.tint),.84f)
+        val shell=material(if(kit==Glove.PUMPKIN) Color(0xff432966) else ink,.63f)
+        val light=material(Color.White,.83f)
+        val hands=List(2) {
+            buildList {
+                fun segment(joint:Index,mesh:MeshResource,finish:UnlitMaterial) {
+                    val e=ModelEntity(mesh,finish)
+                    e.enabled=false
+                    group.addChild(e)
+                    add(joint to e)
+                }
+                segment(Index.WRIST,cuff,trim)
+                segment(Index.PALM,back,shell)
+                for(key in listOf(Index.THUMB_PROXIMAL,Index.INDEX_PROXIMAL,Index.MIDDLE_PROXIMAL,Index.RING_PROXIMAL,Index.LITTLE_PROXIMAL))
+                    segment(key,pad,trim)
+                for(key in listOf(Index.THUMB_DISTAL,Index.INDEX_INTERMEDIATE,Index.MIDDLE_INTERMEDIATE,Index.RING_INTERMEDIATE,Index.LITTLE_INTERMEDIATE))
+                    segment(key,pad,light)
             }
-        } }
+        }
         try {
             while(isActive) {
                 val latest=s.hands
-                val now=SystemClock.elapsedRealtime()
-                val valid=now-latest.updated in 0..125
-                if(recap) material.setOpacity(.56f+.25f*kotlin.math.sin(now/245f))
+                val valid=SystemClock.elapsedRealtime()-latest.updated in 0..125
                 hands.forEachIndexed { index,nodes->
                     val hand=if(index==0) latest.left else latest.right
-                    nodes.forEachIndexed { i,node->
+                    // Keep contact points and fingertips visible during a pinch.
+                    nodes.forEach { (key,node)->
                         node.enabled=valid && hand!=null && hand.handJoints.size>=26
                         if(node.enabled && hand!=null) {
-                            val joint=hand[keys[i]]
-                            val pos=if(recap) {
-                                val direction=joint.position-hand[Index.MIDDLE_PROXIMAL].position
-                                joint.position+direction*(i*.36f)
-                            } else joint.position
+                            val joint=hand[key]
                             node.components[TransformComponent::class.java]!!.apply {
-                                setPosition(pos)
+                                setPosition(joint.position)
                                 setQuaternion(joint.rotation)
                             }
                         }
@@ -68,6 +72,10 @@ fun Gauntlets(s:Session,root:Entity) {
                 }
                 delay(22)
             }
-        } finally { group.destroy(); band.close(); facet.close(); material.close() }
+        } finally {
+            group.destroy()
+            listOf(pad,cuff,back).forEach { it.close() }
+            listOf(shell,trim,light).forEach { it.close() }
+        }
     }
 }
