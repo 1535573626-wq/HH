@@ -11,15 +11,16 @@
         android:name=".platform.SpatialApplication"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_spatial_launcher"
+        android:icon="@mipmap/ic_house_hero"
         android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_spatial_launcher"
+        android:roundIcon="@mipmap/ic_house_hero"
         android:supportsRtl="true"
         android:theme="@style/Theme.SweepScapeTheme"
         android:allowBackup="false">
 
         <activity
             android:name=".platform.LaunchActivity"
+            android:icon="@mipmap/ic_house_hero"
             android:exported="true"
             android:theme="@style/Theme.SweepScapeTheme">
             <intent-filter>

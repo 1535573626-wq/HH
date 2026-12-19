@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.*
 import androidx.compose.foundation.interaction.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import com.hh.sweepscape.R
 import androidx.compose.animation.core.animateFloatAsState
 import kotlin.math.*
 
@@ -131,22 +133,7 @@ fun ModeCard(s:Session,i:Int,art:ImageBitmap) {
 
 @Composable
 fun Brand(d:Int=42) {
-    Canvas(Modifier.size(d.dp)) {
-        val u=size.width/48f
-        val path=Path().apply {
-            moveTo(5*u,21*u); lineTo(24*u,5*u); lineTo(43*u,21*u)
-            lineTo(43*u,40*u); lineTo(5*u,40*u); close()
-        }
-        drawPath(path,ink,style=Stroke(4*u,join=StrokeJoin.Round))
-        val star=Path().apply {
-            moveTo(24*u,14*u)
-            quadraticTo(25*u,25*u,36*u,26*u)
-            quadraticTo(25*u,27*u,24*u,38*u)
-            quadraticTo(23*u,27*u,12*u,26*u)
-            quadraticTo(23*u,25*u,24*u,14*u)
-        }
-        drawPath(star,accent)
-    }
+    Image(painterResource(R.mipmap.ic_house_hero), null, Modifier.size(d.dp))
 }
 
 @Composable

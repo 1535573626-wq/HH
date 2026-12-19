@@ -12,7 +12,7 @@ android {
         applicationId = "com.hh.sweepscape"
         minSdk = 35
         targetSdk = 35
-        versionCode = 2
+        versionCode = 3
         versionName = "v2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

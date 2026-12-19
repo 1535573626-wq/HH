@@ -40,3 +40,9 @@ Photoreal high resolution spherical panorama texture for a VR application, photo
 ## app/src/main/assets/grove.png
 
 Photoreal high resolution spherical panorama texture for a VR application, photographic, full equirectangular 360° x 180° projection, flat 2:1 aspect ratio with horizon through center, entire scene wraps seamlessly left to right, correct distorted zenith and nadir, single continuous full bleed panorama, no people, no text or watermarks, no UI, no border. Standing camera at 1.55m in the exact center of a large empty clear floor with open space for movement. No objects close to camera. Epic sense of depth. Airy garden conservatory open to a lush sunlit woodland in spring, Japanese wisteria hanging from natural oak pergola overhead, serene little koi pond at the side, lush ferns and white wildflowers, stone pathway around a circular light oak wooden terrace floor, bright misty morning sunlight filtering through the canopy. Tactile realistic detail.
+
+## House Hero 启动图标
+
+薄荷色圆底、深青色房屋轮廓和两颗四角星由 [HouseHeroIcon.java](../tools/HouseHeroIcon.java) 直接绘制，来自大厅品牌标志的简化设计。静态图标使用平滑边缘，空间前景使用二值透明度。两张 SDF 由 PICO Spatial Plugin 6.2.3 生成。重绘时可使用 JDK 21 和插件的 lib 目录执行工具文件开头的命令。常规打包直接读取仓库中的 PNG。
+
+[空间图标规范](https://developer-cn.picoxr.com/document/spatial-design/app-icon/) · [PICO 图标配置工具](https://developer-cn.picoxr.com/document/spatial-toolkit/manage-app-icon/)

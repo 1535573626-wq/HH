@@ -74,7 +74,8 @@ Debug 包使用本地调试签名，Release 默认未签名。设备测试向独
 - [Room.kt](app/src/main/java/com/hh/sweepscape/content/Room.kt) 管理平面、污渍掩码、扫掠路径、连击和能耗。更换主题不会重新创建掩码。
 - [Tracking.kt](app/src/main/java/com/hh/sweepscape/content/Tracking.kt) 接入平面、空间网格、手柄和手势。[HomeStage.kt](app/src/main/java/com/hh/sweepscape/content/HomeStage.kt) 组织空间实体、控制台、头显锚定 HUD 和空间音效。[Main.kt](app/src/main/java/com/hh/sweepscape/Main.kt) 额外声明独立地图、记录两个 WindowContainer，由 [Windows.kt](app/src/main/java/com/hh/sweepscape/content/Windows.kt) 共享同一会话。
 - [Debris.kt](app/src/main/java/com/hh/sweepscape/content/Debris.kt) 和 [LeafField.kt](app/src/main/java/com/hh/sweepscape/content/LeafField.kt) 让绘制层、曲面落叶及独立模型共用清扫进度。每个地面、桌面和玻璃面各最多放置 152、34 和 44 个独立细节，资源不可用时保留基础绘制层。
-- 参考 PICO 官方 [Spatial Mesh](https://github.com/Pico-Developer/PICO-Spatial-SDK-Sample-SpatialMesh) 和 [Spatial UI](https://github.com/Pico-Developer/PICO-Spatial-SDK-Sample-SpatialUI)。项目基于 PICO Stage 模板，保留模板启动图标。
+- 参考 PICO 官方 [Spatial Mesh](https://github.com/Pico-Developer/PICO-Spatial-SDK-Sample-SpatialMesh) 和 [Spatial UI](https://github.com/Pico-Developer/PICO-Spatial-SDK-Sample-SpatialUI)。项目基于 PICO Stage 模板。
+- [House Hero 安装图标](app/src/main/res/mipmap-xxxhdpi/ic_house_hero.png) 与大厅使用同一枚薄荷色小屋标志。PICO 桌面使用独立的背景层、前景层及对应的 SDF。全部 PNG 已入库，构建不依赖图标生成工具。
 - [建模脚本](tools/build_miniatures.mjs) 生成角色、套装、工具、区域和污渍模型。执行 `node tools/build_miniatures.mjs` 可重建程序生成的 GLB，执行 `node tools/lobby_music.mjs` 可重新合成大厅音乐。成品已入库。
 - [原创素材与生成提示词](docs/art-prompts.md)。已有 Tripo 模型继续用于清洁细节，本轮没有消耗 Tripo 积分。
 
